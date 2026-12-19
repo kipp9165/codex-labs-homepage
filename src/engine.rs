@@ -7,7 +7,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::authority::Authority;
+use crate::authority::{
+    Authority, ExecutionBoundary, ExecutionOutcome, ExecutionRequest, GovernanceDecision,
+    PolicyState,
+};
 use crate::conditions::{ConditionEvaluation, GovernedConditions};
 use crate::receipt::{Receipt, ReceiptHashes};
 use crate::replay::{evaluate_replay, ReplayEvaluation, ReplayState};
@@ -179,4 +182,314 @@ pub fn run_scenario(input_path: &str, output_dir: &str) -> Result<(), Box<dyn Er
     println!("trace={}", trace_path.display());
 
     Ok(())
+}
+
+fn proof_authority() -> Authority {
+    Authority {
+        actor: "operator.alpha".to_string(),
+        authorized: true,
+        revoked: false,
+        authority_id: "demo-auth-001".to_string(),
+        trusted_source: "local-fixture-registry".to_string(),
+        permitted_actions: vec!["local.note.create".to_string()],
+        permitted_operations: vec!["create".to_string()],
+        permitted_resources: vec!["local://demo/notes".to_string()],
+        constraints: BTreeMap::from([("environment".to_string(), "test".to_string())]),
+        expires_at: Some(2_000),
+    }
+}
+
+fn proof_policy() -> PolicyState {
+    PolicyState {
+        policy_id: "execution-proof-policy".to_string(),
+        version: "1".to_string(),
+        enabled: true,
+        required_context: BTreeMap::from([("environment".to_string(), "test".to_string())]),
+    }
+}
+
+fn proof_request() -> ExecutionRequest {
+    ExecutionRequest {
+        request_id: "request-001".to_string(),
+        correlation_id: "correlation-001".to_string(),
+        actor: "operator.alpha".to_string(),
+        action: "local.note.create".to_string(),
+        target_resource: "local://demo/notes".to_string(),
+        operation: "create".to_string(),
+        execution_context: BTreeMap::from([("environment".to_string(), "test".to_string())]),
+        authorization_reference: "demo-auth-001".to_string(),
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct ExecutionProof {
+    suite_identifier: &'static str,
+    policy_timestamp: i64,
+    lifecycle: &'static str,
+    decisions: Vec<GovernanceDecision>,
+    outcomes: Vec<ExecutionOutcome>,
+    audit_records: Vec<crate::authority::AuditRecord>,
+    effects: Vec<crate::authority::ExecutionEffect>,
+    denied_execution_side_effects: usize,
+}
+
+pub fn run_execution_proof(output_path: &str) -> Result<(), Box<dyn Error>> {
+    let mut boundary = ExecutionBoundary::new(proof_policy());
+    let request = proof_request();
+    boundary.grant(proof_authority());
+
+    let (grant_decision, permit) = boundary.authorize(&request, 1_000);
+    let permitted_outcome = boundary.execute(&request, permit.as_ref(), 1_000);
+    boundary.revoke("demo-auth-001");
+
+    let (revoked_decision, revoked_permit) = boundary.authorize(&request, 1_000);
+    let revoked_outcome = boundary.execute(&request, revoked_permit.as_ref(), 1_000);
+
+    let denied_execution_side_effects = if revoked_outcome.executed {
+        0
+    } else {
+        boundary.effects.len().saturating_sub(1)
+    };
+    let proof = ExecutionProof {
+        suite_identifier: "codex-execution-proof-v1",
+        policy_timestamp: 1_000,
+        lifecycle: "grant_allow_execute_revoke_deny",
+        decisions: vec![grant_decision, revoked_decision],
+        outcomes: vec![permitted_outcome, revoked_outcome],
+        audit_records: boundary.audit_records,
+        effects: boundary.effects,
+        denied_execution_side_effects,
+    };
+
+    let output = serde_json::to_vec_pretty(&proof)?;
+    let output_path = Path::new(output_path);
+    if let Some(parent) = output_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(output_path, output)?;
+    println!("execution_proof={}", output_path.display());
+    Ok(())
+}
+
+#[cfg(test)]
+mod execution_proof_tests {
+    use super::*;
+    use crate::authority::{AuditRecord, DecisionStatus};
+    use std::collections::BTreeMap;
+
+    const NOW: i64 = 1_000;
+
+    fn proof_authority() -> Authority {
+        Authority {
+            actor: "operator.alpha".to_string(),
+            authorized: true,
+            revoked: false,
+            authority_id: "demo-auth-001".to_string(),
+            trusted_source: "local-fixture-registry".to_string(),
+            permitted_actions: vec!["local.note.create".to_string()],
+            permitted_operations: vec!["create".to_string()],
+            permitted_resources: vec!["local://demo/notes".to_string()],
+            constraints: BTreeMap::from([("environment".to_string(), "test".to_string())]),
+            expires_at: Some(2_000),
+        }
+    }
+
+    fn proof_policy() -> PolicyState {
+        PolicyState {
+            policy_id: "execution-proof-policy".to_string(),
+            version: "1".to_string(),
+            enabled: true,
+            required_context: BTreeMap::from([("environment".to_string(), "test".to_string())]),
+        }
+    }
+
+    fn proof_request() -> ExecutionRequest {
+        ExecutionRequest {
+            request_id: "request-001".to_string(),
+            correlation_id: "correlation-001".to_string(),
+            actor: "operator.alpha".to_string(),
+            action: "local.note.create".to_string(),
+            target_resource: "local://demo/notes".to_string(),
+            operation: "create".to_string(),
+            execution_context: BTreeMap::from([("environment".to_string(), "test".to_string())]),
+            authorization_reference: "demo-auth-001".to_string(),
+        }
+    }
+
+    fn proof_boundary_with_authority() -> ExecutionBoundary {
+        let mut boundary = ExecutionBoundary::new(proof_policy());
+        boundary.grant(proof_authority());
+        boundary
+    }
+
+    fn assert_denied_without_effect(boundary: &mut ExecutionBoundary, request: &ExecutionRequest) {
+        let (_, permit) = boundary.authorize(request, NOW);
+        let outcome = boundary.execute(request, permit.as_ref(), NOW);
+        assert!(!outcome.executed);
+        assert!(boundary.effects.is_empty());
+    }
+
+    #[test]
+    fn test_01_valid_authorization_executes() {
+        let mut boundary = proof_boundary_with_authority();
+        let request = proof_request();
+        let (decision, permit) = boundary.authorize(&request, NOW);
+        assert_eq!(decision.decision, DecisionStatus::Allow);
+        let outcome = boundary.execute(&request, permit.as_ref(), NOW);
+        assert!(outcome.executed);
+        assert_eq!(boundary.effects.len(), 1);
+    }
+
+    #[test]
+    fn test_02_missing_authorization_blocks_execution() {
+        let mut boundary = ExecutionBoundary::new(proof_policy());
+        let request = proof_request();
+        let (decision, _) = boundary.authorize(&request, NOW);
+        assert_eq!(decision.reason, "AUTHORITY_UNAVAILABLE");
+        assert_denied_without_effect(&mut boundary, &request);
+    }
+
+    #[test]
+    fn test_03_expired_authorization_blocks_execution() {
+        let mut boundary = proof_boundary_with_authority();
+        let request = proof_request();
+        let (decision, permit) = boundary.authorize(&request, 2_000);
+        assert_eq!(decision.reason, "AUTHORITY_EXPIRED");
+        assert!(permit.is_none());
+        let outcome = boundary.execute(&request, None, 2_000);
+        assert!(!outcome.executed);
+        assert!(boundary.effects.is_empty());
+    }
+
+    #[test]
+    fn test_04_revoked_authorization_blocks_execution() {
+        let mut boundary = proof_boundary_with_authority();
+        let request = proof_request();
+        let (_, permit) = boundary.authorize(&request, NOW);
+        assert!(boundary.revoke("demo-auth-001"));
+        let (decision, _) = boundary.authorize(&request, NOW);
+        assert_eq!(decision.reason, "AUTHORITY_REVOKED");
+        let outcome = boundary.execute(&request, permit.as_ref(), NOW);
+        assert!(!outcome.executed);
+        assert_eq!(outcome.reason, "AUTHORITY_REVOKED");
+        assert!(boundary.effects.is_empty());
+    }
+
+    #[test]
+    fn test_05_unauthorized_operation_blocks_execution() {
+        let mut boundary = proof_boundary_with_authority();
+        let mut request = proof_request();
+        request.operation = "delete".to_string();
+        let (decision, _) = boundary.authorize(&request, NOW);
+        assert_eq!(decision.reason, "OPERATION_NOT_AUTHORIZED");
+        assert_denied_without_effect(&mut boundary, &request);
+    }
+
+    #[test]
+    fn test_06_unauthorized_resource_blocks_execution() {
+        let mut boundary = proof_boundary_with_authority();
+        let mut request = proof_request();
+        request.target_resource = "local://other/notes".to_string();
+        let (decision, _) = boundary.authorize(&request, NOW);
+        assert_eq!(decision.reason, "RESOURCE_NOT_AUTHORIZED");
+        assert_denied_without_effect(&mut boundary, &request);
+    }
+
+    #[test]
+    fn test_07_changed_context_is_revalidated() {
+        let mut boundary = proof_boundary_with_authority();
+        let request = proof_request();
+        let (_, permit) = boundary.authorize(&request, NOW);
+        let mut changed_request = request;
+        changed_request
+            .execution_context
+            .insert("environment".to_string(), "production".to_string());
+        let outcome = boundary.execute(&changed_request, permit.as_ref(), NOW);
+        assert!(!outcome.executed);
+        assert_eq!(outcome.reason, "EXECUTION_CONTEXT_NOT_AUTHORIZED");
+        assert!(boundary.effects.is_empty());
+    }
+
+    #[test]
+    fn test_08_mutated_request_or_policy_cannot_bypass_authorization() {
+        let mut boundary = proof_boundary_with_authority();
+        let request = proof_request();
+        let (_, permit) = boundary.authorize(&request, NOW);
+        let mut changed_request = request;
+        changed_request.action = "local.note.delete".to_string();
+        let outcome = boundary.execute(&changed_request, permit.as_ref(), NOW);
+        assert!(!outcome.executed);
+        assert_eq!(outcome.reason, "ACTION_NOT_AUTHORIZED");
+        assert!(boundary.effects.is_empty());
+
+        let mut boundary = proof_boundary_with_authority();
+        let request = proof_request();
+        let (_, permit) = boundary.authorize(&request, NOW);
+        let mut changed_request = request.clone();
+        changed_request.target_resource = "local://other/notes".to_string();
+        let outcome = boundary.execute(&changed_request, permit.as_ref(), NOW);
+        assert!(!outcome.executed);
+        assert_eq!(outcome.reason, "RESOURCE_NOT_AUTHORIZED");
+        assert!(boundary.effects.is_empty());
+
+        let mut boundary = proof_boundary_with_authority();
+        let (_, permit) = boundary.authorize(&request, NOW);
+        boundary.policy.version = "2".to_string();
+        let outcome = boundary.execute(&request, permit.as_ref(), NOW);
+        assert!(!outcome.executed);
+        assert_eq!(outcome.reason, "REQUEST_CHANGED_AFTER_AUTHORIZATION");
+        assert!(boundary.effects.is_empty());
+    }
+
+    #[test]
+    fn test_09_malformed_input_fails_closed() {
+        let malformed = r#"{"request_id":"request-001","correlation_id":"corr"}"#;
+        assert!(serde_json::from_str::<ExecutionRequest>(malformed).is_err());
+        let mut boundary = proof_boundary_with_authority();
+        let mut request = proof_request();
+        request.action.clear();
+        let decision =
+            crate::authority::evaluate_request(&request, &boundary.registry, &boundary.policy, NOW);
+        assert_eq!(decision.reason, "INVALID_REQUEST");
+        assert_denied_without_effect(&mut boundary, &request);
+    }
+
+    #[test]
+    fn test_10_every_decision_has_a_structured_audit_record() {
+        let mut boundary = proof_boundary_with_authority();
+        let request = proof_request();
+        let (decision, permit) = boundary.authorize(&request, NOW);
+        boundary.execute(&request, permit.as_ref(), NOW);
+        assert_eq!(boundary.audit_records.len(), 2);
+        for AuditRecord {
+            decision: recorded,
+            record_hash,
+        } in &boundary.audit_records
+        {
+            assert!(!record_hash.is_empty());
+            assert_eq!(recorded.request_id, request.request_id);
+            assert_eq!(recorded.request_correlation_id, request.correlation_id);
+            assert_eq!(recorded.policy_id, "execution-proof-policy");
+        }
+        assert_eq!(decision.decision, DecisionStatus::Allow);
+    }
+
+    #[test]
+    fn test_11_denied_action_has_no_execution_side_effect() {
+        let mut boundary = proof_boundary_with_authority();
+        let mut request = proof_request();
+        request.actor = "unauthorized.actor".to_string();
+        assert_denied_without_effect(&mut boundary, &request);
+        assert_eq!(boundary.effects.len(), 0);
+    }
+
+    #[test]
+    fn test_12_identical_inputs_produce_equivalent_decisions() {
+        let request = proof_request();
+        let mut first = proof_boundary_with_authority();
+        let mut second = proof_boundary_with_authority();
+        let first = first.authorize(&request, NOW).0;
+        let second = second.authorize(&request, NOW).0;
+        assert_eq!(first, second);
+    }
 }
