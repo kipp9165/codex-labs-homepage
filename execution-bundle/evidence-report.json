@@ -1,0 +1,220 @@
+{
+  "commands": [
+    {
+      "command": [
+        "cargo",
+        "test",
+        "--",
+        "--test-threads=1"
+      ],
+      "exit_code": 0,
+      "name": "rust_execution_proof",
+      "passed": true,
+      "stderr": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.73s\n     Running unittests src\\main.rs (C:\\Users\\kippk\\AppData\\Local\\Temp\\codex-rust-proof\\debug\\deps\\codex_os_carrier-264050722652e491.exe)\n",
+      "stdout": "\nrunning 12 tests\ntest engine::execution_proof_tests::test_01_valid_authorization_executes ... ok\ntest engine::execution_proof_tests::test_02_missing_authorization_blocks_execution ... ok\ntest engine::execution_proof_tests::test_03_expired_authorization_blocks_execution ... ok\ntest engine::execution_proof_tests::test_04_revoked_authorization_blocks_execution ... ok\ntest engine::execution_proof_tests::test_05_unauthorized_operation_blocks_execution ... ok\ntest engine::execution_proof_tests::test_06_unauthorized_resource_blocks_execution ... ok\ntest engine::execution_proof_tests::test_07_changed_context_is_revalidated ... ok\ntest engine::execution_proof_tests::test_08_mutated_request_or_policy_cannot_bypass_authorization ... ok\ntest engine::execution_proof_tests::test_09_malformed_input_fails_closed ... ok\ntest engine::execution_proof_tests::test_10_every_decision_has_a_structured_audit_record ... ok\ntest engine::execution_proof_tests::test_11_denied_action_has_no_execution_side_effect ... ok\ntest engine::execution_proof_tests::test_12_identical_inputs_produce_equivalent_decisions ... ok\n\ntest result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s\n\n",
+      "working_directory": "."
+    },
+    {
+      "command": [
+        "npm.cmd",
+        "test"
+      ],
+      "exit_code": 0,
+      "name": "root_regression_tests",
+      "passed": true,
+      "stderr": "",
+      "stdout": "\n> codex-labs-homepage@1.0.0 test\n> npm run verify\n\n\n> codex-labs-homepage@1.0.0 verify\n> node verify_codex_csv.js\n\nTotal rows: 919\nSample rows (5):\n1. Codex Premium Pass | prod_USRFfa4fq2BtIe | price_1TTWNHHb9mVEJOcY38wyunxU | 3749 usd | https://pay.codexlitigation.org/b/00wbJ1aoL0jHbBm0BqfbA1o\n2. DeerSafe | prod_USRFBDgk7qoJyU | price_1TTWNGHb9mVEJOcYtPjF1Npr | 12742 usd | https://pay.codexlitigation.org/b/7sY6oH54raYleNy1FufbA1p\n3. DeerSafe | prod_USRFBDgk7qoJyU | price_1TTWNGHb9mVEJOcYjBOoWEzK | 4797 usd | https://pay.codexlitigation.org/b/dRmdR968v7M9cFq2JyfbA1q\n4. DeerSafe | prod_USRFBDgk7qoJyU | price_1TTWNFHb9mVEJOcYswewKnlh | 1499 usd | https://pay.codexlitigation.org/b/4gMcN52WjaYl48Uac0fbA1r\n5. Codex Rituals Pack | prod_USRFzX0DgpcP9m | price_1TTWNEHb9mVEJOcYtalfrSGO | 1199 usd | https://pay.codexlitigation.org/b/dRmbJ11Sfeax8paac0fbA1s\nVerification passed.\n",
+      "working_directory": "."
+    },
+    {
+      "command": [
+        "npm.cmd",
+        "test",
+        "--",
+        "--run"
+      ],
+      "exit_code": 0,
+      "name": "worker_intake_tests",
+      "passed": true,
+      "stderr": "",
+      "stdout": "\n> codex-intake-worker@1.0.0 test\n> vitest --run\n\n\n\u001b[1m\u001b[30m\u001b[46m RUN \u001b[49m\u001b[39m\u001b[22m \u001b[36mv4.1.9 \u001b[39m\u001b[90mC:/Users/kippk/OneDrive/Documents/codex-labs-homepage/worker-intake\u001b[39m\n\n \u001b[32m\u00e2\u0153\u201c\u001b[39m src/index.test.ts \u001b[2m(\u001b[22m\u001b[2m6 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[32m 187\u001b[2mms\u001b[22m\u001b[39m\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[32m1 passed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[32m6 passed\u001b[39m\u001b[22m\u001b[90m (6)\u001b[39m\n\u001b[2m   Start at \u001b[22m 02:15:07\n\u001b[2m   Duration \u001b[22m 1.59s\u001b[2m (transform 99ms, setup 0ms, import 151ms, tests 187ms, environment 0ms)\u001b[22m\n\n",
+      "working_directory": "worker-intake"
+    },
+    {
+      "command": [
+        "cargo",
+        "run",
+        "--quiet",
+        "--",
+        "execution-proof",
+        "C:\\Users\\kippk\\AppData\\Local\\Temp\\codex-execution-proof-s74rx374\\execution-proof.json"
+      ],
+      "exit_code": 0,
+      "name": "execution_proof_demo",
+      "passed": true,
+      "stderr": "",
+      "stdout": "execution_proof=C:\\Users\\kippk\\AppData\\Local\\Temp\\codex-execution-proof-s74rx374\\execution-proof.json\n",
+      "working_directory": "."
+    }
+  ],
+  "evidence_integrity": {
+    "decision_record_hashes": "SHA-256 over deterministic serialized decision records",
+    "limitation": "Hashes detect changes only when compared with a separately retained trusted copy; this local report is not signed, externally timestamped, or independently verified."
+  },
+  "execution_evidence": {
+    "audit_records": [
+      {
+        "decision": {
+          "authorization_reference": "demo-auth-001",
+          "decision": "ALLOW",
+          "evaluation_timestamp": 1000,
+          "policy_id": "execution-proof-policy",
+          "reason": "AUTHORIZED",
+          "request_correlation_id": "correlation-001",
+          "request_hash": "ee273afeb6b4bccb0168a8438c0d95449e63b7d973285081dad9af886254e17a",
+          "request_id": "request-001"
+        },
+        "record_hash": "984a35fc09f49c23f749cdc2595c39e00804561da676acf60a233265b779bc81"
+      },
+      {
+        "decision": {
+          "authorization_reference": "demo-auth-001",
+          "decision": "ALLOW",
+          "evaluation_timestamp": 1000,
+          "policy_id": "execution-proof-policy",
+          "reason": "AUTHORIZED",
+          "request_correlation_id": "correlation-001",
+          "request_hash": "ee273afeb6b4bccb0168a8438c0d95449e63b7d973285081dad9af886254e17a",
+          "request_id": "request-001"
+        },
+        "record_hash": "984a35fc09f49c23f749cdc2595c39e00804561da676acf60a233265b779bc81"
+      },
+      {
+        "decision": {
+          "authorization_reference": "demo-auth-001",
+          "decision": "DENY",
+          "evaluation_timestamp": 1000,
+          "policy_id": "execution-proof-policy",
+          "reason": "AUTHORITY_REVOKED",
+          "request_correlation_id": "correlation-001",
+          "request_hash": "9a83b15821196db852cec04e46d75b93287c817bf0fac9d04bb774e374a5d196",
+          "request_id": "request-001"
+        },
+        "record_hash": "5930f4059cd42547f4ed91c6523d6dcf2998edf160842311f77bb4a4db932a7b"
+      },
+      {
+        "decision": {
+          "authorization_reference": "demo-auth-001",
+          "decision": "DENY",
+          "evaluation_timestamp": 1000,
+          "policy_id": "execution-proof-policy",
+          "reason": "AUTHORITY_REVOKED",
+          "request_correlation_id": "correlation-001",
+          "request_hash": "9a83b15821196db852cec04e46d75b93287c817bf0fac9d04bb774e374a5d196",
+          "request_id": "request-001"
+        },
+        "record_hash": "5930f4059cd42547f4ed91c6523d6dcf2998edf160842311f77bb4a4db932a7b"
+      }
+    ],
+    "decisions": [
+      {
+        "authorization_reference": "demo-auth-001",
+        "decision": "ALLOW",
+        "evaluation_timestamp": 1000,
+        "policy_id": "execution-proof-policy",
+        "reason": "AUTHORIZED",
+        "request_correlation_id": "correlation-001",
+        "request_hash": "ee273afeb6b4bccb0168a8438c0d95449e63b7d973285081dad9af886254e17a",
+        "request_id": "request-001"
+      },
+      {
+        "authorization_reference": "demo-auth-001",
+        "decision": "DENY",
+        "evaluation_timestamp": 1000,
+        "policy_id": "execution-proof-policy",
+        "reason": "AUTHORITY_REVOKED",
+        "request_correlation_id": "correlation-001",
+        "request_hash": "9a83b15821196db852cec04e46d75b93287c817bf0fac9d04bb774e374a5d196",
+        "request_id": "request-001"
+      }
+    ],
+    "denied_execution_side_effects": 0,
+    "effects": [
+      {
+        "action": "local.note.create",
+        "context_hash": "3af5e4d44f612a2cbb09d1d682f074180c20b40b116d88821acd41eda9ab1308",
+        "operation": "create",
+        "request_id": "request-001",
+        "target_resource": "local://demo/notes"
+      }
+    ],
+    "lifecycle": "grant_allow_execute_revoke_deny",
+    "outcomes": [
+      {
+        "executed": true,
+        "reason": "EXECUTED",
+        "request_id": "request-001",
+        "side_effect_count": 1
+      },
+      {
+        "executed": false,
+        "reason": "AUTHORITY_REVOKED",
+        "request_id": "request-001",
+        "side_effect_count": 1
+      }
+    ],
+    "policy_timestamp": 1000,
+    "suite_identifier": "codex-execution-proof-v1"
+  },
+  "execution_outcomes": [
+    {
+      "executed": true,
+      "reason": "EXECUTED",
+      "request_id": "request-001",
+      "side_effect_count": 1
+    },
+    {
+      "executed": false,
+      "reason": "AUTHORITY_REVOKED",
+      "request_id": "request-001",
+      "side_effect_count": 1
+    }
+  ],
+  "failure_details": [],
+  "governance_decisions": [
+    {
+      "authorization_reference": "demo-auth-001",
+      "decision": "ALLOW",
+      "evaluation_timestamp": 1000,
+      "policy_id": "execution-proof-policy",
+      "reason": "AUTHORIZED",
+      "request_correlation_id": "correlation-001",
+      "request_hash": "ee273afeb6b4bccb0168a8438c0d95449e63b7d973285081dad9af886254e17a",
+      "request_id": "request-001"
+    },
+    {
+      "authorization_reference": "demo-auth-001",
+      "decision": "DENY",
+      "evaluation_timestamp": 1000,
+      "policy_id": "execution-proof-policy",
+      "reason": "AUTHORITY_REVOKED",
+      "request_correlation_id": "correlation-001",
+      "request_hash": "9a83b15821196db852cec04e46d75b93287c817bf0fac9d04bb774e374a5d196",
+      "request_id": "request-001"
+    }
+  ],
+  "report_version": 1,
+  "reproduction_command": "python scripts/run_execution_proof.py",
+  "source_commit": "b819b0704e20a00b665a3014df2f05d4a1c33c11",
+  "status": "PASS",
+  "suite_identifier": "codex-execution-proof-v1",
+  "test_counts": {
+    "failed": 0,
+    "passed": 12,
+    "reported_by": [
+      "rust_execution_proof"
+    ],
+    "skipped": 0
+  },
+  "test_execution_timestamp": "2026-12-17T07:15:09.412726+00:00"
+}
