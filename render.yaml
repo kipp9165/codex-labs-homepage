@@ -1,16 +1,7 @@
-pythonVersion: 3.12.3
-
 services:
-  - type: web
-    name: codex-os-runtime-service
-    env: python3
-    plan: starter
-    region: oregon
-    pythonVersion: 3.12.3
-    startCommand: "python -m service.codex_os_service_launcher"
+  - type: static
+    name: codex-labs-homepage-static
+    env: static
+    buildCommand: ""
+    publish: "."
     autoDeploy: true
-    envVars:
-      - key: PYTHON_VERSION
-        value: 3.12.3
-    healthCheckPath: "/os_boot"
-    runtime: python3

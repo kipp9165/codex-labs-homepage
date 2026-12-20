@@ -57,24 +57,123 @@
     </nav>
   </div>
 </header>
-<main class="page">
-<section class="hero">
-  <div class="hero-kicker">Scroll Detail</div>
-  <h1 class="hero-title" id="scroll-title">Codex Scroll</h1>
-  <p class="hero-subtitle" id="scroll-description">Access the canonical production route for this systems scroll.</p>
-</section>
+  <main class="page">
+  <section class="scroll-detail-identity">
+    <h1 id="scroll-title">Scroll Title</h1>
+    <p id="scroll-description">Governed artifact bound to continuity, identity, and deterministic execution.</p>
+  </section>
 
-<section class="core-systems">
-  <h2 class="section-heading">Deployment Route</h2>
-  <div class="product-grid">
-  <article class="product-card">
-    <div class="product-tagline">Route</div>
-    <h3 id="scroll-route-label">Open System Page</h3>
-    <p id="scroll-route-copy">Use the canonical route to access this scroll in production.</p>
-    <a class="buy-button" data-product-id="nav_scroll_detail" data-price-id="nav" id="scroll-route-link" href="../index.html">Open</a>
-  </article>
-  </div>
-</section>
+  <section class="scroll-detail-governance">
+    <h2>Governance</h2>
+    <p>
+      This scroll inherits substrate guarantees, binds to continuity tokens, and operates under deterministic governance.
+      No stochastic narrative flows. No unauthorized execution surfaces. All metadata remains immutable.
+    </p>
+  </section>
+
+  <section class="scroll-detail-spec">
+    <h2>Scroll Specification</h2>
+    <ul>
+      <li><strong>Price:</strong> <span id="scroll-price"></span></li>
+      <li><strong>Buy URL:</strong> <a id="scroll-buy-url" href="#">Purchase</a></li>
+    </ul>
+  </section>
+
+  <section class="scroll-detail-continuity">
+    <h2>Continuity Statement</h2>
+    <p>
+      This scroll maintains immutable identity and deterministic state across all Codex Labs OS surfaces.
+      All transitions propagate continuity tokens and remain fully reversible.
+    </p>
+  </section>
+
+  <section class="scroll-detail-continuity">
+    <h2>Whale Tier Continuity Receipts — Examples</h2>
+    <p>The following are example continuity receipts issued for Whale Tier onboarding interactions. These are illustrative; no backend changes are implied.</p>
+    <pre style="background:#0A1A3A;border:1px solid #C9A86A;color:#D8DDE3;padding:20px;border-radius:6px;overflow-x:auto;font-size:0.82rem;line-height:1.55;">{
+  "whale_id": "whale-001",
+  "tier": "whale",
+  "interaction_type": "onboarding",
+  "surface": "whale_access_page",
+  "claimed_identity": "kipp.wiggins",
+  "claimed_authority": "founder.whale.access",
+  "admissibility": "allowed",
+  "continuity": {
+    "prior_thread_ref": "thread-2025-09-14-founder-session"
+  },
+  "drift": {
+    "tier_delta": 0,
+    "channel_delta": 0
+  },
+  "final_disposition": "whale_onboarded"
+}</pre>
+    <pre style="background:#0A1A3A;border:1px solid #C9A86A;color:#D8DDE3;padding:20px;border-radius:6px;overflow-x:auto;font-size:0.82rem;line-height:1.55;margin-top:16px;">{
+  "whale_id": "whale-unknown",
+  "tier": "unrecognized",
+  "interaction_type": "onboarding",
+  "surface": "whale_access_page",
+  "claimed_identity": "unknown",
+  "claimed_authority": "none",
+  "admissibility": "blocked",
+  "continuity": {
+    "prior_thread_ref": null
+  },
+  "drift": {
+    "tier_delta": null,
+    "channel_delta": null
+  },
+  "final_disposition": "whale_access_denied"
+}</pre>
+  </section>
+</main>
+
+<script>
+  // Deterministic scroll loader
+  const params = new URLSearchParams(window.location.search);
+  const slug = params.get("slug");
+
+  const scrolls = {
+    homeguardian: {
+      title: "Home Guardian",
+      description: "Household safety orchestration across critical domestic vectors.",
+      price: "$29",
+      buyUrl: "https://pay.codexlitigation.org/b/9B63cvfJ58QdgVG1FufbC29"
+    },
+    "clarity-under-pressure": {
+      title: "Clarity Under Pressure",
+      description: "High-stability decision protocol for chaotic or time-sensitive environments.",
+      price: "$39",
+      buyUrl: "https://pay.codexlitigation.org/b/7sY4gz40n6I57l697WfbA1F"
+    },
+    "execution-stabilization-system": {
+      title: "Execution Stabilization System",
+      description: "Deterministic execution framework for high-load operational surfaces.",
+      price: "$49",
+      buyUrl: "https://pay.codexlitigation.org/b/8x25kDcwT8Qd20M2JyfbA1L"
+    },
+    "high-clarity-decision-protocol": {
+      title: "High Clarity Decision Protocol",
+      description: "Governed decision-making architecture for founders and operators.",
+      price: "$35",
+      buyUrl: "https://pay.codexlitigation.org/b/fZu3cvaoL9UhaxigAofbA1P"
+    },
+    "structural-integrity": {
+      title: "Structural Integrity",
+      description: "Continuity-preserving structural guarantees for multi-surface systems.",
+      price: "$45",
+      buyUrl: "https://pay.codexlitigation.org/b/5kQfZheF17M9gVGgAofbA1D"
+    }
+  };
+
+  const scroll = scrolls[slug];
+
+  if (scroll) {
+    document.getElementById("scroll-title").textContent = scroll.title;
+    document.getElementById("scroll-description").textContent = scroll.description;
+    document.getElementById("scroll-price").textContent = scroll.price;
+    document.getElementById("scroll-buy-url").href = scroll.buyUrl;
+  }
+</script>
 </main>
 <footer class="site-footer">
   <div class="page footer-inner">
@@ -88,52 +187,52 @@
       "independence-momentum-v1": {
         title: "Independence Momentum Scroll v1",
         description: "A compact operating scroll that establishes independence momentum through deliberate sequencing, continuity checkpoints, and weekly execution cadence.",
-        href: "https://dashboard.stripe.com/products/independence-momentum-v1"
+        href: "https://pay.codexlitigation.org/b/9B63cvfJ58QdgVG1FufbC29"
       },
       "independence-alignment-v1": {
         title: "Independence Alignment Protocol v1",
         description: "A founder alignment protocol that binds priorities, constraints, and commitments into one deterministic operating loop for clean execution.",
-        href: "https://dashboard.stripe.com/products/independence-alignment-v1"
+        href: "https://pay.codexlitigation.org/b/fZu3cvaoL9UhaxigAofbA1P"
       },
       "structural-liberation-v1": {
         title: "Structural Liberation Scroll v1",
         description: "A structural reset scroll designed to remove lock-in patterns, reduce friction, and restore controllable pathways for high-leverage work.",
-        href: "https://dashboard.stripe.com/products/structural-liberation-v1"
+        href: "https://pay.codexlitigation.org/b/5kQfZheF17M9gVGgAofbA1D"
       },
       "cognitive-stabilization-v1": {
         title: "Cognitive Stabilization Scroll v1",
         description: "A stabilization scroll for preserving cognitive clarity under pressure, reducing drift, and maintaining high-quality judgment across cycles.",
-        href: "https://dashboard.stripe.com/products/cognitive-stabilization-v1"
+        href: "https://pay.codexlitigation.org/b/7sY4gz40n6I57l697WfbA1F"
       },
       "high-clarity-decision-v1": {
         title: "High Clarity Decision Protocol v1",
         description: "A decision protocol that converts ambiguity into explicit decision paths, enabling consistent judgment without reactive noise.",
-        href: "https://dashboard.stripe.com/products/high-clarity-decision-v1"
+        href: "https://pay.codexlitigation.org/b/fZu3cvaoL9UhaxigAofbA1P"
       },
       "execution-stabilization-v1": {
         title: "Execution Stabilization Scroll v1",
         description: "A practical execution scroll that reduces variance in delivery by enforcing repeatable sequencing, review checkpoints, and continuity rules.",
-        href: "https://dashboard.stripe.com/products/execution-stabilization-v1"
+        href: "https://pay.codexlitigation.org/b/8x25kDcwT8Qd20M2JyfbA1L"
       },
       "systems-integrity-v1": {
         title: "Systems Integrity Scroll v1",
         description: "A systems integrity scroll that hardens operating reliability through explicit control points, handoff standards, and drift detection.",
-        href: "https://dashboard.stripe.com/products/systems-integrity-v1"
+        href: "https://pay.codexlitigation.org/b/5kQfZheF17M9gVGgAofbA1D"
       },
       "structural-synchronization-v1": {
         title: "Structural Synchronization Scroll v1",
         description: "A synchronization scroll that aligns ownership, structure, and execution timing so operating layers move as one coherent system.",
-        href: "https://dashboard.stripe.com/products/structural-synchronization-v1"
+        href: "https://pay.codexlitigation.org/b/5kQdR940n4zX7l66ZOfbA1R"
       },
       "temporal-alignment-v1": {
         title: "Temporal Alignment Scroll v1",
         description: "A temporal alignment scroll that maps work to realistic horizons, preserving momentum by coordinating planning windows and commitments.",
-        href: "https://dashboard.stripe.com/products/temporal-alignment-v1"
+        href: "https://pay.codexlitigation.org/b/9B63cvfJ58QdgVG1FufbC29"
       },
       "harmonic-systems-v1": {
         title: "Harmonic Systems Scroll v1",
         description: "A harmonic capstone scroll that integrates all OS layers into a continuity loop, preserving coherence across decisions, systems, and timing.",
-        href: "https://dashboard.stripe.com/products/harmonic-systems-v1"
+        href: "https://pay.codexlitigation.org/b/4gM4gzdAX5E15cY0BqfbA2V"
       },
       "high-clarity-decision-protocol": {
         title: "High-Clarity Decision Protocol",
@@ -206,8 +305,11 @@
 
     document.getElementById("scroll-title").textContent = item.title;
     document.getElementById("scroll-description").textContent = item.description;
-    document.getElementById("scroll-route-link").href = item.href;
-    document.getElementById("scroll-route-link").setAttribute("data-product-id", "nav_" + slug.replace(/-/g, "_"));
+    var routeLink = document.getElementById("scroll-route-link");
+    if (routeLink) {
+      routeLink.href = item.href;
+      routeLink.setAttribute("data-product-id", "nav_" + slug.replace(/-/g, "_"));
+    }
   })();
 </script>
 <script src="../assets/js/checkout-links.js"></script>
