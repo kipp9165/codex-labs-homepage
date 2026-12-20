@@ -299,9 +299,7 @@
     } catch (_error) {}
 
     function resolveApiOrigin() {
-      const configuredOrigin = apiOriginMeta ? apiOriginMeta.content.replace(/\/$/, "") : "";
-      const isGithubPages = /^[a-z0-9-]+\.github\.io$/i.test(window.location.hostname);
-      return isGithubPages && configuredOrigin ? configuredOrigin : window.location.origin;
+      return "https://codex-labs-homepage-d848.onrender.com";
     }
 
     function setStatus(message, isError = false) {
