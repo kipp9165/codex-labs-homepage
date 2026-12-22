@@ -106,6 +106,12 @@
       color: #ff8f8f;
     }
 
+    .qa-access-status {
+      margin: 0;
+      color: #c9a86a;
+      font-size: 0.9rem;
+    }
+
     .qa-output {
       display: grid;
       gap: 20px;
@@ -212,8 +218,9 @@
         </div>
 
         <div class="qa-field">
-          <label for="access-reference">Stripe access reference</label>
-          <input id="access-reference" name="access_reference" type="text" placeholder="Stripe customer ID, subscription ID, or subscriber email">
+          <label for="access-reference">Verified Whale session</label>
+          <input id="access-reference" name="access_reference" type="text" value="Server-side authentication required" readonly>
+          <p id="access-reference-status" class="qa-access-status" aria-live="polite" hidden>✅ Verified Whale Session Loaded</p>
         </div>
 
         <button class="qa-submit" type="submit">Run Codex Q/A</button>
@@ -279,6 +286,8 @@
     const timestampNode = document.getElementById("qa-timestamp");
     const whaleBanner = document.getElementById("whale-priority-banner");
     const apiOriginMeta = document.querySelector('meta[name="codex-qa-api-origin"]');
+    const accessReferenceInput = document.getElementById("access-reference");
+    const accessReferenceStatus = document.getElementById("access-reference-status");
 
     function resolveApiOrigin() {
       return "https://codex-labs-homepage-d848.onrender.com";
@@ -309,10 +318,6 @@
         domain: String(formData.get("domain") || "auto"),
         user_tier: String(formData.get("user_tier") || "standard"),
       };
-      const accessReference = String(formData.get("access_reference") || "").trim();
-      if (accessReference) {
-        payload.access_reference = accessReference;
-      }
 
       outputNode.hidden = true;
       whaleBanner.hidden = true;

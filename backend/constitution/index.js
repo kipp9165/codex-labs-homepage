@@ -6,6 +6,7 @@ import { admissibilityAtT0 } from "./admissibility.js";
 import { continuityFrame } from "./continuity.js";
 import { overrideDomain } from "./domain.js";
 import { driftFrame } from "./drift.js";
+import { evaluateGovernance } from "../governance/evaluator.js";
 
 export async function constitutionalSubstrate({
   question = "",
@@ -14,6 +15,12 @@ export async function constitutionalSubstrate({
   customerId = "",
   forceWhale = false,
   whaleTierStatus = null,
+  executionRequest = null,
+  executionEvidence = null,
+  evaluationTimestamp,
+  governanceRegistryPath,
+  governancePolicyPath,
+  governanceBinaryPath,
 } = {}) {
   const classification = classifyDomain(question);
   const resolvedDomain = overrideDomain(domain, classification.domain);
@@ -28,7 +35,16 @@ export async function constitutionalSubstrate({
       }
     : whaleTierStatus || await getWhaleTierAccessState(customerId, { featureKey: WHALE_TIER_FEATURE_KEY });
   const effectiveTier = entitlement.hasWhaleTier ? "whale" : "standard";
-  const admissibility = evaluateAdmissibility({ question, domain: resolvedDomain, userTier: effectiveTier });
+  const governance = evaluateGovernance({
+    question,
+    executionRequest,
+    executionEvidence,
+    evaluationTimestamp,
+    registryPath: governanceRegistryPath,
+    policyPath: governancePolicyPath,
+    binaryPath: governanceBinaryPath,
+  });
+  const admissibility = evaluateAdmissibility({ question, domain: resolvedDomain, userTier: effectiveTier, governance });
   const t0 = admissibilityAtT0(question, resolvedDomain, effectiveTier, admissibility);
   const drift = driftFrame(question, resolvedDomain, effectiveTier, { classifierConfidence: classification.confidence });
   const continuity = continuityFrame(question, resolvedDomain, effectiveTier);
@@ -58,6 +74,7 @@ export async function constitutionalSubstrate({
     },
     entitlement,
     admissibility,
+    governance,
     admissibility_t0: t0,
     drift,
     continuity,

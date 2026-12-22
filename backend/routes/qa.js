@@ -1,7 +1,7 @@
 import { logQaExchange } from "../baserow.js";
 import { constitutionalSubstrate } from "../constitution/index.js";
 import {
-  resolveWhaleTierAccessState,
+  resolveAuthenticatedWhaleTierStatus,
   WHALE_TIER_FEATURE_KEY,
 } from "../entitlements/checkWhaleTier.js";
 import { buildBlockedResponse, buildQaResponse } from "../qa/response.js";
@@ -14,48 +14,6 @@ import {
 import { multiScrollRouter } from "./scrolls.js";
 
 const WHALE_CANONICAL_REFERENCES = ["PR #63"];
-
-function resolveAccessContext(request) {
-  const {
-    accessReference: camelAccessReference,
-    access_reference: accessReference,
-    stripeCustomerId: camelStripeCustomerId,
-    stripe_customer_id: stripeCustomerId,
-    stripeSubscriptionId: camelStripeSubscriptionId,
-    stripe_subscription_id: stripeSubscriptionId,
-    customerEmail: camelCustomerEmail,
-    customer_email: customerEmail,
-  } = request.body || {};
-
-  return {
-    accessReference: typeof camelAccessReference === "string"
-      ? camelAccessReference.trim()
-      : typeof accessReference === "string"
-        ? accessReference.trim()
-        : "",
-    customerId: typeof camelStripeCustomerId === "string"
-      ? camelStripeCustomerId.trim()
-      : typeof stripeCustomerId === "string"
-        ? stripeCustomerId.trim()
-        : typeof request.headers["x-stripe-customer-id"] === "string"
-          ? request.headers["x-stripe-customer-id"].trim()
-          : "",
-    customerEmail: typeof camelCustomerEmail === "string"
-      ? camelCustomerEmail.trim()
-      : typeof customerEmail === "string"
-        ? customerEmail.trim()
-        : typeof request.headers["x-stripe-customer-email"] === "string"
-          ? request.headers["x-stripe-customer-email"].trim()
-          : "",
-    subscriptionId: typeof camelStripeSubscriptionId === "string"
-      ? camelStripeSubscriptionId.trim()
-      : typeof stripeSubscriptionId === "string"
-        ? stripeSubscriptionId.trim()
-        : typeof request.headers["x-stripe-subscription-id"] === "string"
-          ? request.headers["x-stripe-subscription-id"].trim()
-          : "",
-  };
-}
 
 export function registerQaRoutes(app, { apiLimiter, setCorsHeaders }) {
   const registerQaEndpoint = (routePath) => {
@@ -73,18 +31,32 @@ export function registerQaRoutes(app, { apiLimiter, setCorsHeaders }) {
       const bodyDomain = typeof request.body?.domain === "string" ? request.body.domain.trim().toLowerCase() : "";
       const requestedDomain = bodyDomain === "auto" ? "" : bodyDomain;
       const timestamp = new Date().toISOString();
-      const accessContext = resolveAccessContext(request);
-      const whaleTierStatus = await resolveWhaleTierAccessState(accessContext, {
+      const whaleTierStatus = await resolveAuthenticatedWhaleTierStatus(request, {
         featureKey: WHALE_TIER_FEATURE_KEY,
       });
       const customerId = whaleTierStatus.customerId;
       logWhaleEntitlementStatus(whaleTierStatus);
+
+      const executionRequest = request.body?.execution_request && typeof request.body.execution_request === "object"
+        ? request.body.execution_request
+        : null;
+      const executionEvidence = request.verifiedGovernanceEvidence &&
+        typeof request.verifiedGovernanceEvidence === "object"
+        ? request.verifiedGovernanceEvidence
+        : null;
+      const evaluationTimestamp = Math.floor(Date.now() / 1000);
 
       const substrate = await constitutionalSubstrate({
         question,
         domain: requestedDomain,
         customerId: whaleTierStatus.customerId || customerId,
         whaleTierStatus,
+        executionRequest,
+        executionEvidence,
+        evaluationTimestamp,
+        governanceRegistryPath: process.env.CODEX_AUTHORITY_REGISTRY_PATH || "",
+        governancePolicyPath: process.env.CODEX_GOVERNANCE_POLICY_PATH || "",
+        governanceBinaryPath: process.env.CODEX_EXECUTION_PROOF_BINARY || "",
       });
 
       const whalePriority = !substrate.whaleGate && substrate.effectiveTier === "whale";
@@ -98,9 +70,10 @@ export function registerQaRoutes(app, { apiLimiter, setCorsHeaders }) {
           confidence: substrate.classification.confidence,
           domain: substrate.classification.domain,
         },
-        drift: substrate.whaleGate?.drift || substrate.drift,
-        drift_frame: substrate.drift,
+        drift: substrate.whaleGate?.drift || substrate.admissibility.drift,
+        drift_frame: substrate.admissibility.drift,
         admissibility_t0: substrate.admissibility_t0,
+        governance: substrate.governance,
         continuity: substrate.continuity,
         entitlement: substrate.entitlement,
         scroll_routing: multiScrollRouter(substrate.whaleGate?.domain || substrate.domain, substrate.effectiveTier),
@@ -125,6 +98,15 @@ export function registerQaRoutes(app, { apiLimiter, setCorsHeaders }) {
           "admissibility_delta:", substrate.admissibility.drift?.admissibility_delta,
         );
         responseFrame = buildBlockedResponse(substrate.admissibility.reason);
+      } else if (substrate.admissibility.admissibility === "inconclusive") {
+        responseFrame = buildQaResponse({
+          question,
+          domain: substrate.domain,
+          admissibility: substrate.admissibility,
+          tier: substrate.effectiveTier,
+          advisory: substrate.advisory,
+          continuity: substrate.continuity,
+        });
       } else {
         responseFrame = buildQaResponse({
           question,
@@ -179,7 +161,11 @@ export function registerQaRoutes(app, { apiLimiter, setCorsHeaders }) {
         payload.logging_warning = error instanceof Error ? error.message : "Baserow logging failed";
       }
 
-      const statusCode = payload.admissibility === "blocked" ? 403 : 200;
+      const statusCode = payload.admissibility === "blocked"
+        ? 403
+        : payload.admissibility === "inconclusive"
+          ? 422
+          : 200;
       response.status(statusCode).json(payload);
     });
   };
