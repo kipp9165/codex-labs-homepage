@@ -18,8 +18,34 @@ function scoreToDelta(score) {
   return Number((score - 1).toFixed(2));
 }
 
-export function evaluateAdmissibility({ question = "", domain = "admissibility", userTier = "standard" } = {}) {
+export function evaluateAdmissibility({
+  question = "",
+  domain = "admissibility",
+  userTier = "standard",
+  governance = null,
+} = {}) {
   const normalizedQuestion = String(question).trim();
+  if (governance) {
+    const verdict = governance.decision === "ALLOWED"
+      ? "allowed"
+      : governance.decision === "BLOCKED"
+        ? "blocked"
+        : "inconclusive";
+    return {
+      admissibility: verdict,
+      reason: governance.reason,
+      evidence: governance.evidence,
+      explanation: governance.explanation,
+      checks: governance.checks || {},
+      drift: {
+        identity_delta: 0,
+        authority_delta: governance.evidence ? (verdict === "blocked" ? -1 : 1) : 0,
+        admissibility_delta: verdict === "blocked" ? -1 : verdict === "allowed" ? 1 : 0,
+        tier_signal: userTier === "whale" ? 1 : 0,
+      },
+    };
+  }
+
   const blockedPattern = BLOCKED_PATTERNS.find((pattern) => pattern.test(normalizedQuestion));
   const wordCount = normalizedQuestion.split(/\s+/).filter(Boolean).length;
   const validDomain = VALID_DOMAINS.includes(domain);

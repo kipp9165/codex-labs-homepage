@@ -1,5 +1,6 @@
 import config from "../config.js";
 import { createStripeClient } from "../stripeClient.js";
+import { createHmac, timingSafeEqual } from "node:crypto";
 
 const STRIPE_API_VERSION = "2024-06-20";
 const WHALE_TIER_FEATURE_KEY = "whale_tier_access";
@@ -130,57 +131,13 @@ async function resolveSubscriptionSummary(stripe, customerId, preferredSubscript
 }
 
 export async function resolveStripeCustomerId({
-  accessReference = "",
-  customerId = "",
-  customerEmail = "",
-  subscriptionId = "",
+  verifiedEntitlement = null,
 } = {}, runtimeConfig = config, stripeClient = createResolvedStripeClient(runtimeConfig)) {
-  const normalizedCustomerId = normalizeString(customerId);
-  if (normalizedCustomerId.startsWith("cus_")) {
-    return normalizedCustomerId;
-  }
-
-  if (!stripeClient) {
+  const customerId = normalizeString(verifiedEntitlement?.customerId);
+  if (!customerId.startsWith("cus_") || !stripeClient) {
     return "";
   }
-
-  const normalizedSubscriptionId = normalizeString(subscriptionId);
-  if (normalizedSubscriptionId.startsWith("sub_")) {
-    try {
-      const subscriptionCustomerId = await retrieveSubscriptionCustomerId(stripeClient, normalizedSubscriptionId);
-      if (subscriptionCustomerId.startsWith("cus_")) {
-        return subscriptionCustomerId;
-      }
-    } catch (error) {
-      console.error("[WhaleTier] Error resolving customer from subscription", error);
-    }
-  }
-
-  for (const candidate of [accessReference, customerEmail].map(normalizeString)) {
-    if (!candidate) {
-      continue;
-    }
-
-    if (candidate.startsWith("cus_")) {
-      return candidate;
-    }
-
-    if (!candidate.includes("@")) {
-      continue;
-    }
-
-    try {
-      const customers = await stripeClient.customers.list({ email: candidate, limit: 1 });
-      const resolvedCustomerId = customers.data[0]?.id || "";
-      if (resolvedCustomerId.startsWith("cus_")) {
-        return resolvedCustomerId;
-      }
-    } catch (error) {
-      console.error("[WhaleTier] Error resolving customer from email", error);
-    }
-  }
-
-  return "";
+  return customerId;
 }
 
 export async function getWhaleTierAccessState(
@@ -275,8 +232,21 @@ export async function resolveWhaleTierAccessState(
   { featureKey = WHALE_TIER_FEATURE_KEY } = {},
   runtimeConfig = config,
 ) {
+  // Client-provided customer IDs, emails, subscription IDs, and access references
+  // are never entitlement proof. This resolver is used only by explicitly
+  // authenticated server-session code.
+  if (!accessContext?.verifiedEntitlement?.customerId) {
+    return {
+      hasWhaleTier: false,
+      customerId: "",
+      entitlement_lookup_keys: [],
+      matchedEntitlements: [],
+      subscription: null,
+      detail: "authenticated_entitlement_required",
+    };
+  }
   const stripeClient = createResolvedStripeClient(runtimeConfig);
-  const resolvedCustomerId = await resolveStripeCustomerId(accessContext, runtimeConfig, stripeClient);
+  const resolvedCustomerId = accessContext.verifiedEntitlement.customerId;
   return getWhaleTierAccessState(
     resolvedCustomerId,
     {
@@ -285,6 +255,94 @@ export async function resolveWhaleTierAccessState(
     },
     runtimeConfig,
     stripeClient,
+  );
+}
+
+function parseCookieHeader(cookieHeader = "") {
+  const cookies = {};
+  for (const segment of String(cookieHeader).split(";")) {
+    const separator = segment.indexOf("=");
+    if (separator < 0) continue;
+    const name = segment.slice(0, separator).trim();
+    const value = segment.slice(separator + 1).trim();
+    if (name) cookies[name] = decodeURIComponent(value);
+  }
+  return cookies;
+}
+
+function verifyWhaleSessionToken(token, secret) {
+  if (!token || !secret) return null;
+  const separator = token.lastIndexOf(".");
+  if (separator <= 0) return null;
+
+  const payloadEncoded = token.slice(0, separator);
+  const signatureEncoded = token.slice(separator + 1);
+  const expected = createHmac("sha256", secret).update(payloadEncoded).digest("base64url");
+  const supplied = Buffer.from(signatureEncoded);
+  const calculated = Buffer.from(expected);
+  if (supplied.length !== calculated.length || !timingSafeEqual(supplied, calculated)) {
+    return null;
+  }
+
+  try {
+    const payload = JSON.parse(Buffer.from(payloadEncoded, "base64url").toString("utf8"));
+    const customerId = normalizeString(payload.customerId);
+    const expiresAt = Number(payload.expiresAt);
+    if (!customerId.startsWith("cus_") || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+      return null;
+    }
+    return { customerId, expiresAt };
+  } catch (_error) {
+    return null;
+  }
+}
+
+export function createWhaleSessionToken({ customerId, expiresAt }, secret) {
+  if (!secret) throw new Error("WHALE_SESSION_SECRET is required");
+  const normalizedCustomerId = normalizeString(customerId);
+  if (!normalizedCustomerId.startsWith("cus_") || !Number.isFinite(Number(expiresAt))) {
+    throw new Error("A valid authenticated customer ID is required");
+  }
+  const payloadEncoded = Buffer.from(JSON.stringify({
+    customerId: normalizedCustomerId,
+    expiresAt: Number(expiresAt),
+  })).toString("base64url");
+  const signature = createHmac("sha256", secret).update(payloadEncoded).digest("base64url");
+  return `${payloadEncoded}.${signature}`;
+}
+
+export async function resolveAuthenticatedWhaleTierStatus(
+  request,
+  { featureKey = WHALE_TIER_FEATURE_KEY } = {},
+  runtimeConfig = config,
+) {
+  if (request?.authenticatedWhaleEntitlement?.customerId) {
+    return resolveWhaleTierAccessState(
+      { verifiedEntitlement: request.authenticatedWhaleEntitlement },
+      { featureKey },
+      runtimeConfig,
+    );
+  }
+
+  const authorization = typeof request?.headers?.authorization === "string"
+    ? request.headers.authorization
+    : "";
+  const bearerMatch = authorization.match(/^Bearer\s+(.+)$/i);
+  const cookieToken = parseCookieHeader(request?.headers?.cookie).codex_whale_session;
+  const token = bearerMatch?.[1]?.trim() || cookieToken || "";
+  const verifiedEntitlement = verifyWhaleSessionToken(token, runtimeConfig.whaleSessionSecret);
+  if (!verifiedEntitlement) {
+    return resolveWhaleTierAccessState(
+      {},
+      { featureKey },
+      runtimeConfig,
+    );
+  }
+
+  return resolveWhaleTierAccessState(
+    { verifiedEntitlement },
+    { featureKey },
+    runtimeConfig,
   );
 }
 

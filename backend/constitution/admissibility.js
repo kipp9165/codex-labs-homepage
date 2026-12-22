@@ -8,7 +8,11 @@ function clamp(value, minimum, maximum) {
 
 export function admissibilityAtT0(question, domain, tier, admissibility = evaluateAdmissibility({ question, domain, userTier: tier })) {
   const missionCriticalBoundary = MISSION_CRITICAL_PATTERN.test(String(question)) || ["authority", "continuity"].includes(domain);
-  const baseScore = admissibility.admissibility === "allowed" ? 0.74 : 0.22;
+  const baseScore = admissibility.admissibility === "allowed"
+    ? 0.74
+    : admissibility.admissibility === "inconclusive"
+      ? 0
+      : 0.22;
   const score = clamp(
     baseScore
       + (tier === "whale" ? 0.12 : 0)
@@ -21,6 +25,8 @@ export function admissibilityAtT0(question, domain, tier, admissibility = evalua
     admissibility_score: Number(score.toFixed(2)),
     boundary_classification: admissibility.admissibility === "blocked"
       ? "blocked"
+      : admissibility.admissibility === "inconclusive"
+        ? "inconclusive"
       : missionCriticalBoundary
         ? "mission_critical"
         : "standard",

@@ -26,6 +26,7 @@ const config = {
   whaleTierPriceId: process.env.WHALE_TIER_PRICE_ID || DEFAULT_WHALE_TIER_PRICE_ID,
   whaleActivationCustomerId: process.env.WHALE_ACTIVATION_CUSTOMER_ID || "",
   whaleBypassReference: process.env.WHALE_BYPASS_REFERENCE || "",
+  whaleSessionSecret: process.env.WHALE_SESSION_SECRET || "",
   renderPort: parsePort(process.env.PORT || process.env.RENDER_PORT, 3000),
   renderOrigin: process.env.RENDER_EXTERNAL_URL || process.env.QA_RENDER_ORIGIN || DEFAULT_RENDER_ORIGIN,
 };

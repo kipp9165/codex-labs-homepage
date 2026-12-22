@@ -10,7 +10,7 @@
     "export": "npm run build",
     "build": "npm run generate",
     "verify": "node verify_codex_csv.js",
-    "test": "npm run verify"
+    "test": "npm run verify && node --test backend/test/*.test.js"
   },
   "repository": {
     "type": "git",

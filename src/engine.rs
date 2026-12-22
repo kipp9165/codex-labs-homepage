@@ -271,6 +271,67 @@ pub fn run_execution_proof(output_path: &str) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GovernanceRequestInput {
+    request: ExecutionRequest,
+    evaluation_timestamp: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct GovernanceRegistryInput {
+    authorities: Vec<Authority>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GovernanceCliDecision {
+    decision: String,
+    reason: String,
+    request_hash: String,
+    policy_id: String,
+    authorization_reference: String,
+}
+
+pub fn run_governance_request(
+    request_path: &str,
+    registry_path: &str,
+    policy_path: &str,
+) -> Result<(), Box<dyn Error>> {
+    let input: GovernanceRequestInput =
+        serde_json::from_slice(&fs::read(request_path)?).map_err(|e| {
+            std::io::Error::new(std::io::ErrorKind::InvalidData, e)
+        })?;
+    let registry_input: GovernanceRegistryInput =
+        serde_json::from_slice(&fs::read(registry_path)?).map_err(|e| {
+            std::io::Error::new(std::io::ErrorKind::InvalidData, e)
+        })?;
+    let policy: PolicyState =
+        serde_json::from_slice(&fs::read(policy_path)?).map_err(|e| {
+            std::io::Error::new(std::io::ErrorKind::InvalidData, e)
+        })?;
+
+    let mut boundary = ExecutionBoundary::new(policy.clone());
+    for authority in registry_input.authorities {
+        boundary.grant(authority);
+    }
+
+    let (decision, _permit) =
+        boundary.authorize(&input.request, input.evaluation_timestamp);
+    let output = GovernanceCliDecision {
+        decision: match decision.decision {
+            crate::authority::DecisionStatus::Allow => "Allow".to_string(),
+            crate::authority::DecisionStatus::Deny => "Deny".to_string(),
+        },
+        reason: decision.reason,
+        request_hash: decision.request_hash,
+        policy_id: decision.policy_id,
+        authorization_reference: decision.authorization_reference,
+    };
+    println!("{}", serde_json::to_string(&output)?);
+    Ok(())
+}
+
 #[cfg(test)]
 mod execution_proof_tests {
     use super::*;
