@@ -7,7 +7,6 @@ import {
 import {
   resolveAuthenticatedWhaleTierStatus,
   resolveStripeCustomerId,
-  createWhaleSessionToken,
 } from "../entitlements/checkWhaleTier.js";
 import { evaluateAdmissibility } from "../admissibility.js";
 import { buildQaResponse } from "../qa/response.js";
@@ -107,27 +106,55 @@ test("client customer IDs and emails cannot resolve entitlement IDs", async () =
   assert.equal(resolved, "");
 });
 
-test("Whale access is denied without an authenticated server session", async () => {
+test("browser Stripe identifiers and stateless bearer tokens cannot establish Whale access", async () => {
   const status = await resolveAuthenticatedWhaleTierStatus(
-    { headers: { "x-stripe-customer-id": "cus_customer_supplied" } },
+    {
+      headers: {
+        "x-stripe-customer-id": "cus_customer_supplied",
+        authorization: "Bearer forged-or-nonrevocable-token",
+      },
+      body: {
+        stripeCustomerId: "cus_customer_supplied",
+        customerEmail: "subscriber@example.com",
+        authenticatedWhaleEntitlement: {
+          authenticated: true,
+          revocable: true,
+          customerId: "cus_customer_supplied",
+        },
+      },
+    },
     {},
-    { stripeSecretKey: "test", whaleSessionSecret: "test-secret" },
+    { stripeSecretKey: "test" },
   );
   assert.equal(status.hasWhaleTier, false);
   assert.equal(status.detail, "authenticated_entitlement_required");
 });
 
-test("signed Whale session remains server-issued and does not accept customer text as proof", () => {
-  const secret = "test-secret";
-  const token = createWhaleSessionToken({
-    customerId: "cus_authenticated",
-    expiresAt: Date.now() + 60_000,
-  }, secret);
-  assert.match(token, /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
-  assert.throws(() => createWhaleSessionToken({
-    customerId: "subscriber@example.com",
-    expiresAt: Date.now() + 60_000,
-  }, secret));
+test("rejects session evidence without a revocability guarantee", async () => {
+  const status = await resolveAuthenticatedWhaleTierStatus(
+    { authenticatedWhaleEntitlement: { authenticated: true, customerId: "cus_user", revocable: false } },
+    {},
+    { stripeSecretKey: "test" },
+  );
+  assert.equal(status.hasWhaleTier, false);
+  assert.equal(status.detail, "authenticated_entitlement_required");
+});
+
+test("rejects server sessions missing current policy, authority, or context evidence", async () => {
+  const status = await resolveAuthenticatedWhaleTierStatus(
+    {
+      authenticatedWhaleEntitlement: {
+        authenticated: true,
+        revocable: true,
+        customerId: "cus_user",
+        sessionExpiresAt: new Date(Date.now() + 60_000).toISOString(),
+      },
+    },
+    {},
+    { stripeSecretKey: "test" },
+  );
+  assert.equal(status.hasWhaleTier, false);
+  assert.equal(status.detail, "authenticated_entitlement_required");
 });
 
 test("admissibility and response never manufacture allowed from inconclusive governance", () => {

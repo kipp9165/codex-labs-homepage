@@ -1,6 +1,5 @@
 import config from "../config.js";
 import { createStripeClient } from "../stripeClient.js";
-import { createHmac, timingSafeEqual } from "node:crypto";
 
 const STRIPE_API_VERSION = "2024-06-20";
 const WHALE_TIER_FEATURE_KEY = "whale_tier_access";
@@ -258,80 +257,31 @@ export async function resolveWhaleTierAccessState(
   );
 }
 
-function parseCookieHeader(cookieHeader = "") {
-  const cookies = {};
-  for (const segment of String(cookieHeader).split(";")) {
-    const separator = segment.indexOf("=");
-    if (separator < 0) continue;
-    const name = segment.slice(0, separator).trim();
-    const value = segment.slice(separator + 1).trim();
-    if (name) cookies[name] = decodeURIComponent(value);
-  }
-  return cookies;
-}
-
-function verifyWhaleSessionToken(token, secret) {
-  if (!token || !secret) return null;
-  const separator = token.lastIndexOf(".");
-  if (separator <= 0) return null;
-
-  const payloadEncoded = token.slice(0, separator);
-  const signatureEncoded = token.slice(separator + 1);
-  const expected = createHmac("sha256", secret).update(payloadEncoded).digest("base64url");
-  const supplied = Buffer.from(signatureEncoded);
-  const calculated = Buffer.from(expected);
-  if (supplied.length !== calculated.length || !timingSafeEqual(supplied, calculated)) {
-    return null;
-  }
-
-  try {
-    const payload = JSON.parse(Buffer.from(payloadEncoded, "base64url").toString("utf8"));
-    const customerId = normalizeString(payload.customerId);
-    const expiresAt = Number(payload.expiresAt);
-    if (!customerId.startsWith("cus_") || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
-      return null;
-    }
-    return { customerId, expiresAt };
-  } catch (_error) {
-    return null;
-  }
-}
-
-export function createWhaleSessionToken({ customerId, expiresAt }, secret) {
-  if (!secret) throw new Error("WHALE_SESSION_SECRET is required");
-  const normalizedCustomerId = normalizeString(customerId);
-  if (!normalizedCustomerId.startsWith("cus_") || !Number.isFinite(Number(expiresAt))) {
-    throw new Error("A valid authenticated customer ID is required");
-  }
-  const payloadEncoded = Buffer.from(JSON.stringify({
-    customerId: normalizedCustomerId,
-    expiresAt: Number(expiresAt),
-  })).toString("base64url");
-  const signature = createHmac("sha256", secret).update(payloadEncoded).digest("base64url");
-  return `${payloadEncoded}.${signature}`;
-}
-
 export async function resolveAuthenticatedWhaleTierStatus(
   request,
   { featureKey = WHALE_TIER_FEATURE_KEY } = {},
   runtimeConfig = config,
 ) {
-  if (request?.authenticatedWhaleEntitlement?.customerId) {
-    return resolveWhaleTierAccessState(
-      { verifiedEntitlement: request.authenticatedWhaleEntitlement },
-      { featureKey },
-      runtimeConfig,
-    );
-  }
-
-  const authorization = typeof request?.headers?.authorization === "string"
-    ? request.headers.authorization
-    : "";
-  const bearerMatch = authorization.match(/^Bearer\s+(.+)$/i);
-  const cookieToken = parseCookieHeader(request?.headers?.cookie).codex_whale_session;
-  const token = bearerMatch?.[1]?.trim() || cookieToken || "";
-  const verifiedEntitlement = verifyWhaleSessionToken(token, runtimeConfig.whaleSessionSecret);
-  if (!verifiedEntitlement) {
+  const session = request?.authenticatedWhaleEntitlement;
+  const currentTime = Date.now();
+  if (session?.authenticated !== true
+    || session.revocable !== true
+    || typeof session.customerId !== "string"
+    || !session.customerId.startsWith("cus_")
+    || typeof session.subject !== "string"
+    || !session.subject
+    || typeof session.authorityId !== "string"
+    || !session.authorityId
+    || typeof session.policyId !== "string"
+    || !session.policyId
+    || typeof session.policyVersion !== "string"
+    || !session.policyVersion
+    || session.context?.resource !== "qa"
+    || session.context?.action !== "post"
+    || !Number.isFinite(Date.parse(session.sessionExpiresAt))
+    || Date.parse(session.sessionExpiresAt) <= currentTime
+    || !Number.isFinite(Date.parse(session.evidenceExpiresAt))
+    || Date.parse(session.evidenceExpiresAt) <= currentTime) {
     return resolveWhaleTierAccessState(
       {},
       { featureKey },
@@ -340,7 +290,7 @@ export async function resolveAuthenticatedWhaleTierStatus(
   }
 
   return resolveWhaleTierAccessState(
-    { verifiedEntitlement },
+    { verifiedEntitlement: { customerId: session.customerId } },
     { featureKey },
     runtimeConfig,
   );
