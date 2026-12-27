@@ -5,6 +5,12 @@ import { fileURLToPath } from "node:url";
 import { readFile, stat } from "node:fs/promises";
 import config from "./config.js";
 import { registerQaRoutes } from "./routes/qa.js";
+import { createTrustedWhaleAccessService } from "./identity/trustedWhaleAccess.js";
+import { createOidcIdentityVerifier } from "./identity/oidcVerifier.js";
+import { createSqliteStores } from "./identity/adapters/sqliteStores.js";
+import { createWhaleAuthenticationMiddleware } from "./identity/expressMiddleware.js";
+import { getWhaleTierAccessState, WHALE_TIER_FEATURE_KEY } from "./entitlements/checkWhaleTier.js";
+import { createStripeClient } from "./stripeClient.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -126,6 +132,16 @@ const apiLimiter = rateLimit({
   },
 });
 
+const authLimiter = rateLimit({
+  windowMs: 15 * 60_000,
+  limit: 12,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: (_request, response) => {
+    response.status(429).json({ error: "auth_rate_limited" });
+  },
+});
+
 const staticLimiter = rateLimit({
   windowMs: 60_000,
   limit: 240,
@@ -136,10 +152,68 @@ const staticLimiter = rateLimit({
   },
 });
 
+function initializeWhaleAuthentication() {
+  const { WHALE_AUTH_DATABASE_PATH, WHALE_OIDC_ISSUER, WHALE_OIDC_AUDIENCE, WHALE_OIDC_JWKS_URI } = process.env;
+  if (!WHALE_AUTH_DATABASE_PATH || !WHALE_OIDC_ISSUER || !WHALE_OIDC_AUDIENCE
+    || !WHALE_OIDC_JWKS_URI || !config.stripeSecretKey) {
+    console.warn("whale_auth_unavailable: configure durable storage, trusted OIDC, and Stripe");
+    return { integration: createWhaleAuthenticationMiddleware({ renderOrigin: config.renderOrigin }), close() {} };
+  }
+
+  let stores;
+  try {
+    stores = createSqliteStores(WHALE_AUTH_DATABASE_PATH);
+    const identityVerifier = createOidcIdentityVerifier({
+      issuer: WHALE_OIDC_ISSUER,
+      audience: WHALE_OIDC_AUDIENCE,
+      jwksUri: WHALE_OIDC_JWKS_URI,
+    });
+    const stripeClient = createStripeClient(config.stripeSecretKey, { apiVersion: "2024-06-20" });
+    if (!stripeClient) throw new Error("stripe_client_unavailable");
+
+    const service = createTrustedWhaleAccessService({
+      identityVerifier,
+      identityLinkStore: stores.identityLinkStore,
+      stripeClient,
+      stripeEntitlementChecker: async (customerId, featureKey) => {
+        const entitlement = await getWhaleTierAccessState(
+          customerId,
+          { featureKey },
+          config,
+          stripeClient,
+        );
+        const verifiedByStripe = entitlement.detail === "entitlements_checked";
+        return {
+          source: verifiedByStripe ? "stripe" : "unavailable",
+          hasWhaleTier: verifiedByStripe && entitlement.hasWhaleTier === true,
+          customerId: entitlement.customerId,
+        };
+      },
+      nonceStore: stores.nonceStore,
+      replayStore: stores.replayStore,
+      sessionStore: stores.sessionStore,
+      governanceEvidenceStore: stores.governanceEvidenceStore,
+    });
+
+    return {
+      integration: createWhaleAuthenticationMiddleware({ service, renderOrigin: config.renderOrigin }),
+      close: () => stores.close(),
+    };
+  } catch (error) {
+    stores?.close();
+    console.error("whale_auth_initialization_failed", error);
+    return { integration: createWhaleAuthenticationMiddleware({ renderOrigin: config.renderOrigin }), close() {} };
+  }
+}
+
 app.get("/healthz", (_request, response) => {
   response.status(200).json({ status: "ok", timestamp: new Date().toISOString() });
 });
 
+const whaleAuthentication = initializeWhaleAuthentication();
+app.use("/api/whale/auth", authLimiter);
+whaleAuthentication.integration.registerRoutes(app);
+app.use(["/api/qa", "/qa"], whaleAuthentication.integration.middleware);
 registerQaRoutes(app, { apiLimiter, setCorsHeaders });
 
 app.use(staticLimiter);

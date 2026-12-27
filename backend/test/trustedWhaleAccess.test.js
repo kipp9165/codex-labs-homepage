@@ -14,6 +14,7 @@ function createHarness(overrides = {}) {
   const sessions = new Map();
   const replays = new Set();
   const calls = { checkout: 0, entitlement: 0, evidence: 0 };
+  const nonces = new Map();
   const evidence = {
     subject: SUBJECT,
     customerId: CUSTOMER_ID,
@@ -33,6 +34,7 @@ function createHarness(overrides = {}) {
     authorized: true,
     revoked: false,
     active: true,
+    expiresAt: new Date(NOW + 60_000).toISOString(),
   };
   const adapters = {
     identityVerifier: {
@@ -60,6 +62,20 @@ function createHarness(overrides = {}) {
     stripeEntitlementChecker: async (customerId) => {
       calls.entitlement += 1;
       return { source: "stripe", hasWhaleTier: true, customerId };
+    },
+    nonceStore: {
+      durability: "durable",
+      create: async (hash, expiresAt) => {
+        if (nonces.has(hash) || Date.parse(expiresAt) <= currentTime) return false;
+        nonces.set(hash, { expiresAt, consumed: false });
+        return true;
+      },
+      consume: async (hash, consumedAt) => {
+        const nonce = nonces.get(hash);
+        if (!nonce || nonce.consumed || Date.parse(nonce.expiresAt) <= Date.parse(consumedAt)) return false;
+        nonce.consumed = true;
+        return true;
+      },
     },
     replayStore: {
       durability: "durable",
@@ -107,14 +123,16 @@ function createHarness(overrides = {}) {
   };
 }
 
-function issue(harness, overrides = {}) {
-  return harness.service.issueSession({
+async function issue(harness, overrides = {}) {
+  const { nonce } = await harness.service.issueLoginNonce();
+  const session = await harness.service.issueSession({
     identityCredential: "provider-signed-identity-assertion",
-    expectedNonce: NONCE,
+    expectedNonce: nonce,
     checkoutSessionId: "cs_test_complete",
     context: CONTEXT,
     ...overrides,
   });
+  return { ...session, testNonce: nonce };
 }
 
 function tokenHash(token) {
@@ -153,8 +171,16 @@ test("requires a fresh identity nonce and prevents replay", async () => {
   await assert.rejects(issue(mismatch), /independent_identity_verification_failed/);
 
   const replay = createHarness();
-  await issue(replay);
-  await assert.rejects(issue(replay), /identity_assertion_replayed/);
+  const firstLogin = await issue(replay);
+  await assert.rejects(
+    replay.service.issueSession({
+      identityCredential: "provider-signed-identity-assertion",
+      expectedNonce: firstLogin.testNonce,
+      checkoutSessionId: "cs_test_complete",
+      context: CONTEXT,
+    }),
+    /identity_nonce_invalid_or_expired/,
+  );
   assert.equal(replay.sessions.size, 1);
 });
 
@@ -223,6 +249,10 @@ test("requires current authority to be active, authorized, and not revoked", asy
   const inactive = createHarness();
   inactive.authority.active = false;
   await assert.rejects(issue(inactive), /governance_evidence_invalid/);
+
+  const expired = createHarness();
+  expired.authority.expiresAt = new Date(NOW - 1).toISOString();
+  await assert.rejects(issue(expired), /governance_evidence_invalid/);
 });
 
 for (const [label, mutate] of [
@@ -301,6 +331,7 @@ test("refuses to start without durable identity, replay, session, and governance
     identityLinkStore: { durability: "durable", findVerifiedStripeCustomerId() {} },
     stripeClient: { checkout: { sessions: { retrieve() {} } } },
     stripeEntitlementChecker() {},
+    nonceStore: { durability: "durable", create() {}, consume() {} },
     replayStore: { durability: "durable", consume() {} },
     sessionStore: { durability: "durable", create() {}, get() {}, revoke() {} },
     governanceEvidenceStore: {
@@ -311,7 +342,7 @@ test("refuses to start without durable identity, replay, session, and governance
     },
   };
 
-  for (const name of ["identityLinkStore", "replayStore", "sessionStore", "governanceEvidenceStore"]) {
+  for (const name of ["identityLinkStore", "nonceStore", "replayStore", "sessionStore", "governanceEvidenceStore"]) {
     assert.throws(
       () => createTrustedWhaleAccessService({
         ...adapters,

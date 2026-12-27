@@ -230,6 +230,7 @@ export async function resolveWhaleTierAccessState(
   accessContext = {},
   { featureKey = WHALE_TIER_FEATURE_KEY } = {},
   runtimeConfig = config,
+  stripeClient,
 ) {
   // Client-provided customer IDs, emails, subscription IDs, and access references
   // are never entitlement proof. This resolver is used only by explicitly
@@ -244,8 +245,8 @@ export async function resolveWhaleTierAccessState(
       detail: "authenticated_entitlement_required",
     };
   }
-  const stripeClient = createResolvedStripeClient(runtimeConfig);
   const resolvedCustomerId = accessContext.verifiedEntitlement.customerId;
+  const resolvedStripeClient = stripeClient ?? createResolvedStripeClient(runtimeConfig);
   return getWhaleTierAccessState(
     resolvedCustomerId,
     {
@@ -253,7 +254,7 @@ export async function resolveWhaleTierAccessState(
       featureKey,
     },
     runtimeConfig,
-    stripeClient,
+    resolvedStripeClient,
   );
 }
 
@@ -261,8 +262,10 @@ export async function resolveAuthenticatedWhaleTierStatus(
   request,
   { featureKey = WHALE_TIER_FEATURE_KEY } = {},
   runtimeConfig = config,
+  stripeClient,
 ) {
   const session = request?.authenticatedWhaleEntitlement;
+  const evidence = request?.verifiedGovernanceEvidence;
   const currentTime = Date.now();
   if (session?.authenticated !== true
     || session.revocable !== true
@@ -281,11 +284,25 @@ export async function resolveAuthenticatedWhaleTierStatus(
     || !Number.isFinite(Date.parse(session.sessionExpiresAt))
     || Date.parse(session.sessionExpiresAt) <= currentTime
     || !Number.isFinite(Date.parse(session.evidenceExpiresAt))
-    || Date.parse(session.evidenceExpiresAt) <= currentTime) {
+    || Date.parse(session.evidenceExpiresAt) <= currentTime
+    || evidence?.verified !== true
+    || evidence.authorized !== true
+    || evidence.revoked !== false
+    || evidence.subject !== session.subject
+    || evidence.customerId !== session.customerId
+    || evidence.authorityId !== session.authorityId
+    || evidence.policyId !== session.policyId
+    || evidence.policyVersion !== session.policyVersion
+    || evidence.context?.resource !== session.context.resource
+    || evidence.context?.action !== session.context.action
+    || evidence.expiresAt !== session.evidenceExpiresAt
+    || !Number.isFinite(Date.parse(evidence.expiresAt))
+    || Date.parse(evidence.expiresAt) <= currentTime) {
     return resolveWhaleTierAccessState(
       {},
       { featureKey },
       runtimeConfig,
+      stripeClient,
     );
   }
 
@@ -293,6 +310,7 @@ export async function resolveAuthenticatedWhaleTierStatus(
     { verifiedEntitlement: { customerId: session.customerId } },
     { featureKey },
     runtimeConfig,
+    stripeClient,
   );
 }
 
