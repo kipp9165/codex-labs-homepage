@@ -20,6 +20,10 @@ function hashToken(token) {
   return createHash("sha256").update(token).digest("hex");
 }
 
+function hashNonce(nonce) {
+  return createHash("sha256").update(nonce).digest("hex");
+}
+
 function validContext(context) {
   return context
     && typeof context.resource === "string"
@@ -62,6 +66,7 @@ export function createTrustedWhaleAccessService({
   identityLinkStore,
   stripeClient,
   stripeEntitlementChecker,
+  nonceStore,
   replayStore,
   sessionStore,
   governanceEvidenceStore,
@@ -75,6 +80,9 @@ export function createTrustedWhaleAccessService({
   if (typeof stripeEntitlementChecker !== "function") {
     throw new TypeError("stripeEntitlementChecker is required");
   }
+  assertDurableAdapter(nonceStore, "nonceStore");
+  assertFunction(nonceStore, "create", "nonceStore");
+  assertFunction(nonceStore, "consume", "nonceStore");
   assertDurableAdapter(replayStore, "replayStore");
   assertFunction(replayStore, "consume", "replayStore");
   assertDurableAdapter(sessionStore, "sessionStore");
@@ -118,6 +126,8 @@ export function createTrustedWhaleAccessService({
       || authority.authorized !== true
       || authority.revoked !== false
       || authority.active !== true
+      || !Number.isFinite(Date.parse(authority.expiresAt))
+      || Date.parse(authority.expiresAt) <= now()
       || policy?.active !== true
       || policy.id !== evidence.policyId
       || policy.version !== evidence.policyVersion) {
@@ -143,6 +153,15 @@ export function createTrustedWhaleAccessService({
   }
 
   return Object.freeze({
+    async issueLoginNonce() {
+      const nonce = randomBytes(32).toString("base64url");
+      const expiresAt = new Date(now() + 5 * 60 * 1000).toISOString();
+      if (await nonceStore.create(hashNonce(nonce), expiresAt) !== true) {
+        throw new Error("identity_nonce_persistence_failed");
+      }
+      return { nonce, expiresAt };
+    },
+
     async issueSession({
       identityCredential,
       expectedNonce,
@@ -155,6 +174,10 @@ export function createTrustedWhaleAccessService({
         throw new TypeError("independent identity, nonce, checkout session, and context are required");
       }
       const featureKey = WHALE_TIER_FEATURE_KEY;
+
+      if (await nonceStore.consume(hashNonce(expectedNonce), new Date(now()).toISOString()) !== true) {
+        throw new Error("identity_nonce_invalid_or_expired");
+      }
 
       const identity = await identityVerifier.verify(identityCredential, { expectedNonce });
       if (identity?.verified !== true
@@ -238,6 +261,7 @@ export function createTrustedWhaleAccessService({
         policyVersion: evidence.policyVersion,
         evidenceExpiresAt: evidence.expiresAt,
         context: { resource: context.resource, action: context.action },
+        verifiedGovernanceEvidence: { ...evidence, verified: true },
       };
     },
 

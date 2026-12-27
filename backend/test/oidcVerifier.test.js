@@ -173,3 +173,42 @@ test("OIDC verifier accepts trusted signatures and rejects wrong claims", async 
     })
   );
 });
+
+test("OIDC verifier accepts only a signature from its configured JWKS and expected nonce", async () => {
+  const { privateKey, publicKey } = await generateKeyPair("RS256");
+  const jwk = await exportJWK(publicKey);
+  Object.assign(jwk, { kid: "integration-key", alg: "RS256", use: "sig" });
+  let jwksRequests = 0;
+  const verifier = createOidcIdentityVerifier({
+    issuer: ISSUER,
+    audience: AUDIENCE,
+    jwksUri: `${ISSUER}/keys`,
+    jwksFetch: async (url) => {
+      jwksRequests += 1;
+      assert.equal(String(url), `${ISSUER}/keys`);
+      return new Response(JSON.stringify({ keys: [jwk] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    },
+  });
+  const createToken = ({ nonce = NONCE, audience = AUDIENCE, subject = "provider|user-1" } = {}) =>
+    new SignJWT({ nonce })
+      .setProtectedHeader({ alg: "RS256", kid: "integration-key" })
+      .setIssuer(ISSUER)
+      .setAudience(audience)
+      .setSubject(subject)
+      .setIssuedAt()
+      .setExpirationTime("5m")
+      .sign(privateKey);
+
+  const verified = await verifier.verify(await createToken(), { expectedNonce: NONCE });
+  assert.equal(verified.verified, true);
+  assert.equal(verified.subject, "provider|user-1");
+  assert.equal(verified.nonce, NONCE);
+  assert.equal(Number.isFinite(Date.parse(verified.expiresAt)), true);
+  assert.equal(await verifier.verify(await createToken(), { expectedNonce: "wrong-nonce" }), null);
+  assert.equal(await verifier.verify(await createToken({ audience: "other-client" }), { expectedNonce: NONCE }), null);
+  assert.equal(await verifier.verify(await createToken({ subject: "" }), { expectedNonce: NONCE }), null);
+  assert.equal(jwksRequests, 1);
+});

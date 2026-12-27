@@ -6,6 +6,7 @@ import {
 } from "../governance/evaluator.js";
 import {
   resolveAuthenticatedWhaleTierStatus,
+  getWhaleTierAccessState,
   resolveStripeCustomerId,
 } from "../entitlements/checkWhaleTier.js";
 import { evaluateAdmissibility } from "../admissibility.js";
@@ -155,6 +156,71 @@ test("rejects server sessions missing current policy, authority, or context evid
   );
   assert.equal(status.hasWhaleTier, false);
   assert.equal(status.detail, "authenticated_entitlement_required");
+});
+
+test("authenticated access rechecks the Whale feature through Stripe Active Entitlements", async () => {
+  const expiresAt = new Date(Date.now() + 60_000).toISOString();
+  const context = { resource: "qa", action: "post" };
+  const principal = {
+    authenticated: true,
+    revocable: true,
+    subject: "idp|trusted-user",
+    customerId: "cus_verified",
+    authorityId: "authority-1",
+    policyId: "qa-policy",
+    policyVersion: "v1",
+    context,
+    sessionExpiresAt: expiresAt,
+    evidenceExpiresAt: expiresAt,
+  };
+  const evidence = {
+    verified: true,
+    authorized: true,
+    revoked: false,
+    subject: principal.subject,
+    customerId: principal.customerId,
+    authorityId: principal.authorityId,
+    policyId: principal.policyId,
+    policyVersion: principal.policyVersion,
+    context,
+    expiresAt,
+  };
+  const stripeClient = {
+    entitlements: {
+      activeEntitlements: {
+        async *list({ customer }) {
+          assert.equal(customer, principal.customerId);
+          yield { id: "entitlement-1", lookup_key: "whale_tier_access" };
+        },
+      },
+    },
+    subscriptions: {
+      list: async () => ({ data: [] }),
+    },
+  };
+
+  const status = await resolveAuthenticatedWhaleTierStatus(
+    {
+      authenticatedWhaleEntitlement: principal,
+      verifiedGovernanceEvidence: evidence,
+      body: { customerId: "cus_browser_spoof" },
+    },
+    {},
+    { stripeSecretKey: "sk_test_only" },
+    stripeClient,
+  );
+  assert.equal(status.detail, "entitlements_checked");
+  assert.equal(status.hasWhaleTier, true);
+  assert.equal(status.customerId, principal.customerId);
+
+  const outage = await getWhaleTierAccessState(
+    principal.customerId,
+    {},
+    { stripeSecretKey: "" },
+    null,
+  );
+  assert.equal(outage.hasWhaleTier, false);
+  assert.equal(outage.detail, "stripe_not_configured");
 });
 
 test("admissibility and response never manufacture allowed from inconclusive governance", () => {

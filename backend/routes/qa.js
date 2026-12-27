@@ -15,7 +15,14 @@ import { multiScrollRouter } from "./scrolls.js";
 
 const WHALE_CANONICAL_REFERENCES = ["PR #63"];
 
-export function registerQaRoutes(app, { apiLimiter, setCorsHeaders }) {
+export function registerQaRoutes(
+  app,
+  {
+    apiLimiter,
+    setCorsHeaders,
+    resolveWhaleTierStatus = resolveAuthenticatedWhaleTierStatus,
+  },
+) {
   const registerQaEndpoint = (routePath) => {
     app.options(routePath, (_request, response) => {
       setCorsHeaders(response);
@@ -31,7 +38,7 @@ export function registerQaRoutes(app, { apiLimiter, setCorsHeaders }) {
       const bodyDomain = typeof request.body?.domain === "string" ? request.body.domain.trim().toLowerCase() : "";
       const requestedDomain = bodyDomain === "auto" ? "" : bodyDomain;
       const timestamp = new Date().toISOString();
-      const whaleTierStatus = await resolveAuthenticatedWhaleTierStatus(request, {
+      const whaleTierStatus = await resolveWhaleTierStatus(request, {
         featureKey: WHALE_TIER_FEATURE_KEY,
       });
       const customerId = whaleTierStatus.customerId;

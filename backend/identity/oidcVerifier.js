@@ -1,10 +1,11 @@
-import { createRemoteJWKSet, jwtVerify } from "jose";
+import { createRemoteJWKSet, customFetch, jwtVerify } from "jose";
 
 export function createOidcIdentityVerifier({
   issuer,
   audience,
   jwksUri,
   allowedAlgorithms = ["RS256"],
+  jwksFetch,
 } = {}) {
   if (
     typeof issuer !== "string" ||
@@ -34,7 +35,9 @@ export function createOidcIdentityVerifier({
     );
   }
 
-  const jwks = createRemoteJWKSet(jwksUrl);
+  const jwks = typeof jwksFetch === "function"
+    ? createRemoteJWKSet(jwksUrl, { [customFetch]: jwksFetch })
+    : createRemoteJWKSet(jwksUrl);
 
   return Object.freeze({
     async verify(identityCredential, { expectedNonce } = {}) {
@@ -52,6 +55,7 @@ export function createOidcIdentityVerifier({
           issuer,
           audience,
           algorithms: allowedAlgorithms,
+          maxTokenAge: "10m",
           requiredClaims: ["sub", "exp", "iat", "nonce"],
         });
 
