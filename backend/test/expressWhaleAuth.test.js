@@ -15,7 +15,7 @@ import { registerQaRoutes } from "../routes/qa.js";
 
 const SUBJECT = "trusted-idp|session-test";
 const CUSTOMER_ID = "cus_session_test";
-const ORIGIN = "https://qa.example.test";
+const ORIGIN = "https://codex-labs-homepage-d848.onrender.com";
 const CONTEXT = { resource: "qa", action: "post" };
 
 test("authentication fails closed when production dependencies are unavailable", async () => {
@@ -62,6 +62,117 @@ test("authentication fails closed when production dependencies are unavailable",
       body: JSON.stringify({ authenticatedWhaleEntitlement: { authenticated: true } }),
     });
     assert.equal(qaResponse.status, 503);
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
+test("browser login requires the configured origin and CSRF proof before issuing a redirect", async () => {
+  const app = express();
+  let starts = 0;
+  const auth = createWhaleAuthenticationMiddleware({
+    renderOrigin: ORIGIN,
+    browserOidc: {
+      start: async () => {
+        starts += 1;
+        return { authorizationUrl: "https://identity.example.test/authorize", browserToken: "browser-token" };
+      },
+    },
+  });
+  auth.registerRoutes(app);
+  const server = app.listen(0);
+  try {
+    await new Promise((resolve) => server.once("listening", resolve));
+    const baseUrl = `http://127.0.0.1:${server.address().port}`;
+    const csrfResponse = await fetch(`${baseUrl}/api/whale/auth/csrf`);
+    const csrfCookie = csrfResponse.headers.get("set-cookie").split(";", 1)[0];
+    const csrfToken = (await csrfResponse.json()).csrfToken;
+    const post = (origin, token) => fetch(`${baseUrl}/api/whale/auth/login`, {
+      method: "POST",
+      headers: { origin, cookie: csrfCookie, "x-csrf-token": token },
+    });
+
+    assert.equal((await post("https://attacker.example", csrfToken)).status, 403);
+    assert.equal((await post(ORIGIN, "wrong-token")).status, 403);
+    assert.equal(starts, 0);
+    const accepted = await post(ORIGIN, csrfToken);
+    assert.equal(accepted.status, 200);
+    assert.equal((await accepted.json()).authorizationUrl, "https://identity.example.test/authorize");
+    assert.match(accepted.headers.get("set-cookie"), /Secure; HttpOnly; SameSite=Lax/);
+    assert.equal(starts, 1);
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
+test("mismatched server origin fails closed for browser login", async () => {
+  const app = express();
+  let starts = 0;
+  const auth = createWhaleAuthenticationMiddleware({
+    renderOrigin: "https://codex-labs-homepage.onrender.com",
+    browserOidc: {
+      start: async () => {
+        starts += 1;
+        return { authorizationUrl: "https://identity.example.test/authorize", browserToken: "browser-token" };
+      },
+    },
+  });
+  auth.registerRoutes(app);
+  const server = app.listen(0);
+  try {
+    await new Promise((resolve) => server.once("listening", resolve));
+    const baseUrl = `http://127.0.0.1:${server.address().port}`;
+    const csrfResponse = await fetch(`${baseUrl}/api/whale/auth/csrf`);
+    const csrfCookie = csrfResponse.headers.get("set-cookie").split(";", 1)[0];
+    const csrfToken = (await csrfResponse.json()).csrfToken;
+    const response = await fetch(`${baseUrl}/api/whale/auth/login`, {
+      method: "POST",
+      headers: {
+        origin: ORIGIN,
+        cookie: csrfCookie,
+        "x-csrf-token": csrfToken,
+      },
+    });
+
+    assert.equal(response.status, 403);
+    assert.equal(starts, 0);
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
+test("OIDC callback issues a session only after successful browser-bound verification", async () => {
+  const app = express();
+  const auth = createWhaleAuthenticationMiddleware({
+    renderOrigin: ORIGIN,
+    browserOidc: {
+      complete: async ({ state, browserToken, code }) => {
+        if (state !== "valid-state" || browserToken !== "browser-token" || code !== "valid-code") {
+          throw new Error("invalid callback");
+        }
+        return { sessionToken: "server-issued-session", expiresAt: new Date(Date.now() + 60_000).toISOString() };
+      },
+    },
+  });
+  auth.registerRoutes(app);
+  const server = app.listen(0);
+  try {
+    await new Promise((resolve) => server.once("listening", resolve));
+    const url = `http://127.0.0.1:${server.address().port}/api/whale/auth/callback?state=valid-state&code=valid-code`;
+    const denied = await fetch(url, { redirect: "manual" });
+    assert.equal(denied.status, 303);
+    assert.equal(denied.headers.get("location"), "/qa.html?auth=failed");
+    assert.doesNotMatch(denied.headers.get("set-cookie"), /__Host-whale_session=/);
+
+    const accepted = await fetch(url, {
+      redirect: "manual",
+      headers: { cookie: "__Host-whale_oidc=browser-token" },
+    });
+    assert.equal(accepted.status, 303);
+    assert.equal(accepted.headers.get("location"), "/qa.html?auth=success");
+    assert.match(accepted.headers.get("set-cookie"), /__Host-whale_session=server-issued-session; Path=\/; Secure; HttpOnly; SameSite=Strict/);
+    assert.equal(accepted.headers.get("cache-control"), "no-store");
+    assert.equal(accepted.headers.get("referrer-policy"), "no-referrer");
   } finally {
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }

@@ -17,10 +17,16 @@ configured:
   persistent volume. The database is created with restrictive file permissions.
 - `WHALE_OIDC_ISSUER`, `WHALE_OIDC_AUDIENCE`, and `WHALE_OIDC_JWKS_URI`: trusted
   HTTPS OIDC values. The JWKS URI must use the issuer's origin.
+- `WHALE_OIDC_AUTHORIZATION_ENDPOINT`, `WHALE_OIDC_TOKEN_ENDPOINT`, and
+  `WHALE_OIDC_CLIENT_SECRET`: server-side OIDC authorization-code client
+  configuration. Both endpoints must use the trusted issuer's HTTPS origin;
+  the audience is also the OIDC client ID.
 - `STRIPE_SECRET_KEY`: server secret used to retrieve Checkout Sessions and
   recheck Stripe Active Entitlements.
 - `QA_RENDER_ORIGIN` or `RENDER_EXTERNAL_URL`: the exact browser origin used
-  for Origin and CSRF validation.
+  for Origin and CSRF validation. It must be exactly
+  `https://codex-labs-homepage-d848.onrender.com`; a different or noncanonical
+  origin disables browser authentication.
 
 When any dependency is missing or fails to initialize, authentication routes
 return unavailable and no Whale entitlement is attached. Empty or revoked
@@ -51,14 +57,16 @@ authenticated request.
 
 1. `GET /api/whale/auth/csrf` returns a CSRF token and sets a Secure,
    HttpOnly, SameSite=Strict `__Host-whale_csrf` cookie.
-2. `POST /api/whale/auth/challenge` requires the exact configured Origin, the
-   CSRF cookie, and a matching `X-CSRF-Token`. It returns a short-lived,
-   one-time OIDC nonce.
-3. Complete the OIDC flow using that nonce, then
-   `POST /api/whale/auth/session` with the signed identity credential, nonce,
-   and Checkout Session ID. On successful independent verification, the
-   service sets an opaque Secure, HttpOnly, SameSite=Strict
-   `__Host-whale_session` cookie. Only its hash is persisted.
+2. The browser sends the exact configured Origin and the CSRF cookie/header
+   pair to `POST /api/whale/auth/login`. The server creates a short-lived,
+   one-time OIDC nonce, and the browser follows its authorization URL.
+3. On callback, the server validates
+   browser-bound state, exchanges the authorization code using PKCE, and
+   verifies the returned identity token. It looks up a completed subscription
+   Checkout Session for the independently linked customer on the server.
+   On success it sets an opaque Secure, HttpOnly, SameSite=Strict
+   `__Host-whale_session` cookie. Only its hash is persisted. The OIDC
+   transaction cookie is Secure, HttpOnly, and SameSite=Lax for the callback.
 4. Authenticated `POST /api/qa` and `/qa` requests must include the CSRF
    cookie/header pair and the configured Origin. The middleware revalidates
    the revocable session, identity link, Stripe entitlement, current policy,
@@ -83,3 +91,8 @@ Those are external operational dependencies; until configured and provisioned,
 the service deliberately denies Whale access. The OIDC verifier and the durable
 storage, authorization, replay, revocation, and QA middleware flows have
 automated tests, but that is not evidence of production readiness.
+The browser pages are configured for `https://codex-labs-homepage-d848.onrender.com`
+and redirect there before accessing the same-origin authentication API. The
+server accepts only that exact origin, including when `RENDER_EXTERNAL_URL`
+overrides `QA_RENDER_ORIGIN`. The registered OIDC callback must be
+`https://codex-labs-homepage-d848.onrender.com/api/whale/auth/callback`.

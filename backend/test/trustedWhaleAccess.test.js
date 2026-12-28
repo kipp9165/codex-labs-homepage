@@ -223,6 +223,41 @@ test("retrieves a completed subscription Checkout session from Stripe", async ()
   assert.equal(harness.sessions.size, 0);
 });
 
+test("browser login resolves Checkout server-side only for the verified linked customer", async () => {
+    const customers = [];
+    const harness = createHarness({
+      stripeClient: {
+        checkout: {
+          sessions: {
+            retrieve: async () => { throw new Error("browser must not supply a Checkout reference"); },
+            async *list({ customer }) {
+              customers.push(customer);
+              yield { id: "cs_linked", status: "complete", mode: "subscription", customer: CUSTOMER_ID };
+            },
+          },
+        },
+      },
+    });
+    const session = await issue(harness, { checkoutSessionId: undefined });
+    assert.ok(session.sessionToken);
+    assert.deepEqual(customers, [CUSTOMER_ID]);
+
+    const wrongCustomer = createHarness({
+      stripeClient: {
+        checkout: {
+          sessions: {
+            retrieve: async () => null,
+            async *list() {
+              yield { id: "cs_other", status: "complete", mode: "subscription", customer: "cus_other" };
+            },
+          },
+        },
+      },
+    });
+    await assert.rejects(issue(wrongCustomer, { checkoutSessionId: undefined }), /identity_customer_link_unverified/);
+    assert.equal(wrongCustomer.sessions.size, 0);
+});
+
 test("requires an active server-side Stripe entitlement", async () => {
   const harness = createHarness({
     stripeEntitlementChecker: async () => ({ source: "stripe", hasWhaleTier: false, customerId: CUSTOMER_ID }),

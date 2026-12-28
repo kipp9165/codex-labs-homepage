@@ -169,9 +169,9 @@ export function createTrustedWhaleAccessService({
       context,
     } = {}) {
       if (!identityCredential || typeof expectedNonce !== "string" || !expectedNonce
-        || typeof checkoutSessionId !== "string" || !checkoutSessionId
+        || (checkoutSessionId !== undefined && (typeof checkoutSessionId !== "string" || !checkoutSessionId))
         || !validContext(context)) {
-        throw new TypeError("independent identity, nonce, checkout session, and context are required");
+        throw new TypeError("independent identity, nonce, and context are required");
       }
       const featureKey = WHALE_TIER_FEATURE_KEY;
 
@@ -189,9 +189,30 @@ export function createTrustedWhaleAccessService({
         throw new Error("independent_identity_verification_failed");
       }
 
-      const checkout = await stripeClient.checkout.sessions.retrieve(checkoutSessionId);
+      const linkedCustomerId = await getLinkedCustomerId(identity.subject);
+      if (!linkedCustomerId) {
+        throw new Error("identity_customer_link_unverified");
+      }
+
+      let checkout;
+      if (checkoutSessionId) {
+        checkout = await stripeClient.checkout.sessions.retrieve(checkoutSessionId);
+      } else {
+        assertFunction(stripeClient.checkout.sessions, "list", "stripeClient.checkout.sessions");
+        for await (const candidate of stripeClient.checkout.sessions.list({
+          customer: linkedCustomerId,
+          status: "complete",
+          limit: 100,
+        })) {
+          if (candidate.mode === "subscription") {
+            checkout = candidate;
+            break;
+          }
+        }
+      }
       const customerId = typeof checkout?.customer === "string" ? checkout.customer : checkout?.customer?.id;
-      if (checkout?.id !== checkoutSessionId
+      if ((checkoutSessionId && checkout?.id !== checkoutSessionId)
+        || typeof checkout?.id !== "string" || !checkout.id
         || checkout.status !== "complete"
         || checkout.mode !== "subscription"
         || typeof customerId !== "string"
@@ -199,7 +220,7 @@ export function createTrustedWhaleAccessService({
         throw new Error("stripe_checkout_session_invalid");
       }
 
-      if (await getLinkedCustomerId(identity.subject) !== customerId) {
+      if (linkedCustomerId !== customerId) {
         throw new Error("identity_customer_link_unverified");
       }
       if (!await hasActiveEntitlement(customerId, featureKey)) {

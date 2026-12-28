@@ -1,6 +1,7 @@
 import { resolveStripeSecretKey } from "./stripeClient.js";
+import { TRUSTED_QA_ORIGIN } from "./identity/trustedOrigin.js";
 
-const DEFAULT_RENDER_ORIGIN = "https://codex-labs-homepage.onrender.com";
+const DEFAULT_RENDER_ORIGIN = TRUSTED_QA_ORIGIN;
 const DEFAULT_QA_PRODUCT_NAME = "Codex Q/A v2.0 — Universal Constitutional Responder";
 const DEFAULT_WHALE_TIER_PRICE_ID = "price_1U9rqvHb9mVEJOcYEy7wzqYc";
 
