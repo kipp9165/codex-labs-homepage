@@ -26,6 +26,14 @@ export function createSqliteStores(databasePath) {
       consumed_at TEXT
     );
 
+    CREATE TABLE IF NOT EXISTS whale_oidc_transactions (
+      state_hash TEXT PRIMARY KEY,
+      browser_hash TEXT NOT NULL,
+      nonce TEXT NOT NULL,
+      code_verifier TEXT NOT NULL,
+      expires_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS whale_sessions (
       token_hash TEXT PRIMARY KEY,
       subject TEXT NOT NULL,
@@ -127,6 +135,16 @@ export function createSqliteStores(databasePath) {
     WHERE nonce_hash = ?
       AND consumed_at IS NULL
       AND expires_at > ?
+  `);
+  const createOidcTransaction = db.prepare(`
+    INSERT OR IGNORE INTO whale_oidc_transactions
+      (state_hash, browser_hash, nonce, code_verifier, expires_at)
+    VALUES (?, ?, ?, ?, ?)
+  `);
+  const consumeOidcTransaction = db.prepare(`
+    DELETE FROM whale_oidc_transactions
+    WHERE state_hash = ? AND browser_hash = ? AND expires_at > ?
+    RETURNING nonce, code_verifier AS codeVerifier
   `);
 
   const findIdentityLink = db.prepare(`
@@ -247,6 +265,25 @@ export function createSqliteStores(databasePath) {
         return false;
       }
       return consumeLoginNonce.run(consumedAt, nonceHash, consumedAt).changes === 1;
+    },
+  });
+
+  const oidcTransactionStore = Object.freeze({
+    durability: "durable",
+    async create(stateHash, browserHash, { nonce, codeVerifier, expiresAt }) {
+      if (!/^[a-f0-9]{64}$/.test(stateHash)
+        || !/^[a-f0-9]{64}$/.test(browserHash)
+        || typeof nonce !== "string" || !nonce
+        || typeof codeVerifier !== "string" || !codeVerifier
+        || !Number.isFinite(Date.parse(expiresAt))
+        || Date.parse(expiresAt) <= Date.now()) return false;
+      return createOidcTransaction.run(stateHash, browserHash, nonce, codeVerifier, expiresAt).changes === 1;
+    },
+    async consume(stateHash, browserHash, consumedAt) {
+      if (!/^[a-f0-9]{64}$/.test(stateHash)
+        || !/^[a-f0-9]{64}$/.test(browserHash)
+        || !Number.isFinite(Date.parse(consumedAt))) return null;
+      return consumeOidcTransaction.get(stateHash, browserHash, consumedAt) ?? null;
     },
   });
 
@@ -469,6 +506,7 @@ export function createSqliteStores(databasePath) {
 
   return Object.freeze({
     nonceStore,
+    oidcTransactionStore,
     identityLinkStore,
     replayStore,
     sessionStore,

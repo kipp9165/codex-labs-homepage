@@ -9,6 +9,7 @@ import { createTrustedWhaleAccessService } from "./identity/trustedWhaleAccess.j
 import { createOidcIdentityVerifier } from "./identity/oidcVerifier.js";
 import { createSqliteStores } from "./identity/adapters/sqliteStores.js";
 import { createWhaleAuthenticationMiddleware } from "./identity/expressMiddleware.js";
+import { createBrowserOidcFlow } from "./identity/browserOidc.js";
 import { getWhaleTierAccessState, WHALE_TIER_FEATURE_KEY } from "./entitlements/checkWhaleTier.js";
 import { createStripeClient } from "./stripeClient.js";
 
@@ -195,8 +196,24 @@ function initializeWhaleAuthentication() {
       governanceEvidenceStore: stores.governanceEvidenceStore,
     });
 
+    let browserOidc = null;
+    try {
+      browserOidc = createBrowserOidcFlow({
+        issuer: WHALE_OIDC_ISSUER,
+        clientId: WHALE_OIDC_AUDIENCE,
+        clientSecret: process.env.WHALE_OIDC_CLIENT_SECRET,
+        authorizationEndpoint: process.env.WHALE_OIDC_AUTHORIZATION_ENDPOINT,
+        tokenEndpoint: process.env.WHALE_OIDC_TOKEN_ENDPOINT,
+        renderOrigin: config.renderOrigin,
+        transactionStore: stores.oidcTransactionStore,
+        service,
+      });
+    } catch (error) {
+      console.error("whale_browser_oidc_unavailable", error.message);
+    }
+
     return {
-      integration: createWhaleAuthenticationMiddleware({ service, renderOrigin: config.renderOrigin }),
+      integration: createWhaleAuthenticationMiddleware({ service, browserOidc, renderOrigin: config.renderOrigin }),
       close: () => stores.close(),
     };
   } catch (error) {

@@ -1,7 +1,9 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
+import { resolveTrustedQaOrigin } from "./trustedOrigin.js";
 
 const SESSION_COOKIE = "__Host-whale_session";
 const CSRF_COOKIE = "__Host-whale_csrf";
+const OIDC_COOKIE = "__Host-whale_oidc";
 const AUTH_BASE_PATH = "/api/whale/auth";
 const QA_CONTEXT = Object.freeze({ resource: "qa", action: "post" });
 const AUTHENTICATION_DENIALS = new Set([
@@ -58,17 +60,10 @@ function sendUnavailable(response) {
 
 export function createWhaleAuthenticationMiddleware({
   service = null,
+  browserOidc = null,
   renderOrigin,
 } = {}) {
-  let trustedOrigin = "";
-  try {
-    const parsedOrigin = new URL(renderOrigin);
-    if (parsedOrigin.protocol === "https:" && !parsedOrigin.username && !parsedOrigin.password) {
-      trustedOrigin = parsedOrigin.origin;
-    }
-  } catch {
-    trustedOrigin = "";
-  }
+  const trustedOrigin = resolveTrustedQaOrigin(renderOrigin) || "";
 
   const middleware = async (request, response, next) => {
     const cookies = parseCookies(request.headers.cookie);
@@ -119,6 +114,49 @@ export function createWhaleAuthenticationMiddleware({
   }
 
   function registerRoutes(app) {
+    app.post(`${AUTH_BASE_PATH}/login`, async (request, response, next) => {
+      if (!requireCsrf(request, response)) return;
+      if (!browserOidc) {
+        sendUnavailable(response);
+        return;
+      }
+      try {
+        const { authorizationUrl, browserToken } = await browserOidc.start();
+        setNoStore(response);
+        response.setHeader("Set-Cookie",
+          `${OIDC_COOKIE}=${browserToken}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=300`);
+        response.json({ authorizationUrl });
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    app.get(`${AUTH_BASE_PATH}/callback`, async (request, response) => {
+      setNoStore(response);
+      response.setHeader("Referrer-Policy", "no-referrer");
+      response.setHeader("Set-Cookie",
+        `${OIDC_COOKIE}=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0`);
+      if (!browserOidc) {
+        sendUnavailable(response);
+        return;
+      }
+      try {
+        const session = await browserOidc.complete({
+          state: request.query.state,
+          code: request.query.code,
+          responseIssuer: request.query.iss,
+          browserToken: parseCookies(request.headers.cookie).get(OIDC_COOKIE),
+        });
+        const secondsRemaining = Math.max(0, Math.floor((Date.parse(session.expiresAt) - Date.now()) / 1000));
+        response.append("Set-Cookie",
+          `${SESSION_COOKIE}=${session.sessionToken}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${secondsRemaining}`);
+        response.redirect(303, "/qa.html?auth=success");
+      } catch {
+        console.error("whale_oidc_login_failed");
+        response.redirect(303, "/qa.html?auth=failed");
+      }
+    });
+
     app.get(`${AUTH_BASE_PATH}/csrf`, (_request, response) => {
       const token = randomBytes(32).toString("base64url");
       setNoStore(response);
@@ -216,4 +254,4 @@ export function createWhaleAuthenticationMiddleware({
   return Object.freeze({ middleware, registerRoutes });
 }
 
-export { AUTH_BASE_PATH, CSRF_COOKIE, SESSION_COOKIE };
+export { AUTH_BASE_PATH, CSRF_COOKIE, OIDC_COOKIE, SESSION_COOKIE };

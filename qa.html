@@ -290,7 +290,15 @@
     const accessReferenceStatus = document.getElementById("access-reference-status");
 
     function resolveApiOrigin() {
-      return "https://codex-labs-homepage-d848.onrender.com";
+      const configured = apiOriginMeta?.content;
+      const url = new URL(configured);
+      if (url.protocol !== "https:" || url.username || url.password
+        || url.pathname !== "/" || url.search || url.hash
+        || url.origin !== configured.replace(/\/$/, "")
+        || url.origin !== "https://codex-labs-homepage-d848.onrender.com") {
+        throw new Error("Untrusted API origin");
+      }
+      return url.origin;
     }
 
     function setStatus(message, isError = false) {
@@ -306,6 +314,12 @@
       driftNode.textContent = payload.drift ? JSON.stringify(payload.drift, null, 2) : "—";
       timestampNode.textContent = payload.timestamp || "—";
       whaleBanner.hidden = !payload.whale_priority;
+    }
+
+    const authResult = new URLSearchParams(window.location.search).get("auth");
+    if (authResult === "success" || authResult === "failed") {
+      setStatus(authResult === "success" ? "Sign-in returned. Submit your question to verify access." : "Sign-in failed or Whale access is unavailable.", authResult === "failed");
+      window.history.replaceState(null, "", window.location.pathname);
     }
 
     form.addEventListener("submit", async (event) => {
@@ -326,15 +340,42 @@
 
       try {
         const apiOrigin = resolveApiOrigin();
+        if (window.location.origin !== apiOrigin) {
+          window.location.assign(`${apiOrigin}/qa.html`);
+          return;
+        }
+        const csrfResponse = await fetch(`${apiOrigin}/api/whale/auth/csrf`, {
+          credentials: "same-origin",
+          cache: "no-store",
+        });
+        if (!csrfResponse.ok) throw new Error("CSRF unavailable");
+        const { csrfToken } = await csrfResponse.json();
         const backendResponse = await fetch(`${apiOrigin}/api/qa`, {
           method: "POST",
+          credentials: "same-origin",
           headers: {
-            "Content-Type": "application/json"
+            "Content-Type": "application/json",
+            "X-CSRF-Token": csrfToken,
           },
           body: JSON.stringify(payload)
         });
 
         const responsePayload = await backendResponse.json();
+        if (responsePayload.error === "stripe_access_denied") {
+          const loginResponse = await fetch(`${apiOrigin}/api/whale/auth/login`, {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "X-CSRF-Token": csrfToken },
+          });
+          if (!loginResponse.ok) throw new Error("Sign-in unavailable");
+          const { authorizationUrl } = await loginResponse.json();
+          const authorization = new URL(authorizationUrl);
+          if (authorization.protocol !== "https:" || authorization.username || authorization.password) {
+            throw new Error("Invalid sign-in endpoint");
+          }
+          window.location.assign(authorization.href);
+          return;
+        }
         renderResult(responsePayload);
         setStatus(backendResponse.ok ? "Response frame ready." : "Request reviewed and returned with restrictions.");
       } catch (_error) {
