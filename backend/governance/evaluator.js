@@ -1,4 +1,5 @@
 import { evaluateWithRustExecutionProof } from "./rustAdapter.js";
+import { verifyEventLinkage } from "./eventLinkage.js";
 
 function normalizeQuestion(question) {
   return String(question || "").trim();
@@ -19,6 +20,7 @@ export function evaluateGovernance({
   registryPath,
   policyPath,
   binaryPath,
+  linkageVerifier,
 } = {}) {
   const intent = classifyIntent(question);
   if (intent === "CONCEPTUAL") {
@@ -63,13 +65,29 @@ export function evaluateGovernance({
   });
 
   if (rustDecision.decision === "Allow") {
+    const linkage = verifyEventLinkage({
+      verifier: linkageVerifier,
+      request: executionRequest,
+      rustDecision,
+      evaluationTimestamp,
+    });
+    if (linkage.decision !== "LINKED") {
+      return {
+        intent,
+        decision: "INCONCLUSIVE",
+        reason: linkage.reason,
+        evidence: false,
+        explanation: "Execution linkage is not established by trusted event evidence.",
+        checks: { authorization: rustDecision, linkage },
+      };
+    }
     return {
       intent,
       decision: "ALLOWED",
-      reason: rustDecision.reason,
+      reason: linkage.reason,
       evidence: true,
-      explanation: "Verified current authority and execution context passed the governance evaluation.",
-      checks: rustDecision,
+      explanation: "Current authority and trusted operation-to-event linkage were verified.",
+      checks: { authorization: rustDecision, linkage },
     };
   }
 
